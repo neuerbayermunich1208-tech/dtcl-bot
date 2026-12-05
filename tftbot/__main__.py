@@ -1,0 +1,154 @@
+"""Dòng lệnh của bot.
+
+Ví dụ:
+    python -m tftbot instances
+    python -m tftbot screenshot --instance 0 --out lobby.png
+    python -m tftbot bench --instance 0
+    python -m tftbot tap --instance 0 640 360
+    python -m tftbot tap --instance 0 --ratio 0.5 0.5
+    python -m tftbot drag --instance 0 300 500 600 400 --ms 500
+    python -m tftbot calibrate --image lobby.png
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+
+from tftbot.device.adb_client import AdbClient
+from tftbot.device.connect import connect_instance, pick_instances
+from tftbot.device.ldplayer import LDConsole
+from tftbot.device.runner import CommandError
+from tftbot.utils.config_loader import BotConfig, ConfigError, load_bot_config, resolve_path
+from tftbot.utils.logging_setup import setup_logging
+
+log = logging.getLogger("tftbot")
+
+
+def _client(cfg: BotConfig, index: int) -> AdbClient:
+    console = LDConsole(cfg.ldconsole_exe, timeout=cfg.adb.command_timeout_s)
+    inst = pick_instances(console.list_instances(), [index])[0]
+    return connect_instance(cfg, inst)
+
+
+def _to_px(client: AdbClient, values: list[float], ratio: bool) -> list[float]:
+    if not ratio:
+        return values
+    w, h = client.screen_size()
+    return [v * (w if i % 2 == 0 else h) for i, v in enumerate(values)]
+
+
+def cmd_instances(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In danh sách instance LDPlayer."""
+    console = LDConsole(cfg.ldconsole_exe, timeout=cfg.adb.command_timeout_s)
+    found = console.list_instances()
+    if not found:
+        print("Không tìm thấy instance nào.")
+    for i in found:
+        res = f"{i.width}x{i.height}" if i.width else "?"
+        state = "đang chạy" if i.running else "tắt"
+        print(f"[{i.index}] {i.name:<20} {state:<10} {res:<10} {i.emulator_serial}")
+
+
+def cmd_screenshot(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Chụp một ảnh và lưu ra file."""
+    import cv2
+
+    client = _client(cfg, args.instance)
+    img = client.screenshot()
+    out = resolve_path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(out), img)
+    print(f"Đã lưu {out} ({img.shape[1]}x{img.shape[0]})")
+
+
+def cmd_bench(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Đo tốc độ chụp màn hình."""
+    client = _client(cfg, args.instance)
+    avg = client.benchmark_capture(args.n)
+    print(f"Chụp {client.capture_method}: trung bình {avg * 1000:.0f} ms/ảnh ({1 / avg:.1f} ảnh/giây)")
+
+
+def cmd_tap(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Chạm thử một điểm."""
+    client = _client(cfg, args.instance)
+    x, y = _to_px(client, [args.x, args.y], args.ratio)
+    client.tap(x, y)
+    print(f"Đã chạm {x:.0f},{y:.0f}")
+
+
+def cmd_drag(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Kéo thả thử."""
+    client = _client(cfg, args.instance)
+    x1, y1, x2, y2 = _to_px(client, [args.x1, args.y1, args.x2, args.y2], args.ratio)
+    client.drag(x1, y1, x2, y2, args.ms)
+    print(f"Đã kéo {x1:.0f},{y1:.0f} -> {x2:.0f},{y2:.0f}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Tạo bộ phân tích tham số dòng lệnh."""
+    p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer")
+    p.add_argument("--config", default="config/bot.yaml", help="File cấu hình chung")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("instances", help="Liệt kê instance LDPlayer").set_defaults(func=cmd_instances)
+
+    s = sub.add_parser("screenshot", help="Chụp màn hình ra file")
+    s.add_argument("--instance", type=int, default=0)
+    s.add_argument("--out", default="screenshots/screen.png")
+    s.set_defaults(func=cmd_screenshot)
+
+    b = sub.add_parser("bench", help="Đo tốc độ chụp màn hình")
+    b.add_argument("--instance", type=int, default=0)
+    b.add_argument("-n", type=int, default=10)
+    b.set_defaults(func=cmd_bench)
+
+    t = sub.add_parser("tap", help="Chạm thử một điểm")
+    t.add_argument("--instance", type=int, default=0)
+    t.add_argument("--ratio", action="store_true", help="Tọa độ theo tỉ lệ 0–1 thay vì pixel")
+    t.add_argument("x", type=float)
+    t.add_argument("y", type=float)
+    t.set_defaults(func=cmd_tap)
+
+    d = sub.add_parser("drag", help="Kéo thả thử")
+    d.add_argument("--instance", type=int, default=0)
+    d.add_argument("--ratio", action="store_true")
+    d.add_argument("--ms", type=int, default=None, help="Thời gian kéo (ms)")
+    for name in ("x1", "y1", "x2", "y2"):
+        d.add_argument(name, type=float)
+    d.set_defaults(func=cmd_drag)
+
+    c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
+    c.set_defaults(func=None)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Điểm vào chính."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "calibrate" in argv:
+        from tftbot.tools.calibrate import main as calibrate_main
+
+        idx = argv.index("calibrate")
+        cfg_args = argv[:idx]
+        rest = argv[idx + 1 :]
+        if "--config" in cfg_args:
+            rest += ["--config", cfg_args[cfg_args.index("--config") + 1]]
+        setup_logging()
+        calibrate_main(rest)
+        return 0
+
+    args = build_parser().parse_args(argv)
+    try:
+        cfg = load_bot_config(args.config)
+        setup_logging(cfg.logging.level, cfg.logging.dir)
+        args.func(cfg, args)
+    except (ConfigError, CommandError) as exc:
+        log.error("%s", exc)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
