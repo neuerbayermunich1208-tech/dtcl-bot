@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+logs/*
+!logs/.gitkeep
+screenshots/
+.pytest_cache/
