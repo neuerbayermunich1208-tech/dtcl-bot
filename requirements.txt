@@ -1,0 +1,7 @@
+# M1: kết nối ADB, chụp màn hình, tool calibrate
+numpy>=1.26
+opencv-python>=4.9        # cần bản có GUI (không phải -headless) để chạy calibrate
+PyYAML>=6.0
+ruamel.yaml>=0.18         # ghi YAML mà vẫn giữ comment (dùng trong calibrate)
+pydantic>=2.6
+pytest>=8.0
