@@ -1,12 +1,19 @@
 # Cấu hình chung của bot. Mọi đường dẫn tương đối tính từ thư mục gốc dự án.
+# Dấu \ trong đường dẫn Windows viết thành / (vd. "D:/Program Files/...").
 
-# Thư mục cài LDPlayer 9 (chứa ldconsole.exe và adb.exe).
+# Trình giả lập: ldplayer | mumu
+emulator: mumu
+
+# Thư mục cài MuMu Player 12 (có nx_main/MuMuManager.exe và nx_main/adb.exe).
+mumu_dir: "D:/Program Files/Netease/MuMuPlayer"
+
+# Thư mục cài LDPlayer 9 (chứa ldconsole.exe và adb.exe), dùng khi emulator: ldplayer.
 ldplayer_dir: "C:/LDPlayer/LDPlayer9"
 
-# Đường dẫn adb.exe. Để null thì dùng <ldplayer_dir>/adb.exe.
+# Đường dẫn adb.exe. Để null thì tự tìm trong thư mục của trình giả lập.
 adb_path: null
 
-# Chỉ số instance trong `ldconsole list2`. Danh sách rỗng = mọi instance đang chạy.
+# Chỉ số máy (cột đầu của `python -m tftbot instances`). Danh sách rỗng = mọi máy đang chạy.
 instances: [0]
 
 # File layout. "auto" = chọn theo độ phân giải chụp được (config/layouts/layout_<WxH>.yaml),

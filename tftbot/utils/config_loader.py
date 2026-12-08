@@ -53,7 +53,9 @@ class LoggingConfig(_Strict):
 class BotConfig(_Strict):
     """Cấu hình chung `config/bot.yaml`."""
 
+    emulator: Literal["ldplayer", "mumu"] = "ldplayer"
     ldplayer_dir: str = "C:/LDPlayer/LDPlayer9"
+    mumu_dir: str = "C:/Program Files/Netease/MuMuPlayer"
     adb_path: str | None = None
     instances: list[int] = Field(default_factory=lambda: [0])
     layout: str = "auto"
@@ -68,9 +70,22 @@ class BotConfig(_Strict):
         return Path(self.ldplayer_dir) / "ldconsole.exe"
 
     @property
+    def mumu_manager_exe(self) -> Path:
+        """Đường dẫn MuMuManager.exe."""
+        from tftbot.device.mumu import MANAGER_CANDIDATES, find_executable
+
+        return find_executable(Path(self.mumu_dir), MANAGER_CANDIDATES)
+
+    @property
     def adb_exe(self) -> Path:
-        """Đường dẫn adb.exe (mặc định lấy trong thư mục LDPlayer)."""
-        return Path(self.adb_path) if self.adb_path else Path(self.ldplayer_dir) / "adb.exe"
+        """Đường dẫn adb.exe (mặc định lấy trong thư mục của trình giả lập)."""
+        if self.adb_path:
+            return Path(self.adb_path)
+        if self.emulator == "mumu":
+            from tftbot.device.mumu import ADB_CANDIDATES, find_executable
+
+            return find_executable(Path(self.mumu_dir), ADB_CANDIDATES)
+        return Path(self.ldplayer_dir) / "adb.exe"
 
 
 def resolve_path(path: str | Path) -> Path:

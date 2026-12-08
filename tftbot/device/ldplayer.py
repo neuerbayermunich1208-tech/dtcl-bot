@@ -1,4 +1,7 @@
-"""Dò các instance LDPlayer qua `ldconsole list2` và tìm serial ADB tương ứng."""
+"""Dò các instance LDPlayer qua `ldconsole list2` và tìm serial ADB tương ứng.
+
+`Instance` và `resolve_serial` dùng chung cho mọi trình giả lập (xem thêm `mumu.py`).
+"""
 
 from __future__ import annotations
 
@@ -25,6 +28,8 @@ class Instance:
     width: int | None = None
     height: int | None = None
     dpi: int | None = None
+    # Serial ADB do trình giả lập báo sẵn (MuMu); None = suy ra theo quy ước LDPlayer.
+    serial_hint: str | None = None
 
     @property
     def emulator_serial(self) -> str:
@@ -105,13 +110,20 @@ def resolve_serial(
 ) -> str:
     """Tìm serial ADB đang online của instance; nếu chưa có thì thử `adb connect`."""
     devices = parse_adb_devices(decode_text(runner([str(adb_exe), "devices"], timeout)))
-    for serial in (instance.emulator_serial, instance.tcp_serial):
+    if instance.serial_hint:
+        candidates: tuple[str, ...] = (instance.serial_hint,)
+        tcp = instance.serial_hint
+    else:
+        candidates = (instance.emulator_serial, instance.tcp_serial)
+        tcp = instance.tcp_serial
+    for serial in candidates:
         if devices.get(serial) == "device":
             return serial
-    out = decode_text(runner([str(adb_exe), "connect", instance.tcp_serial], timeout))
+    out = decode_text(runner([str(adb_exe), "connect", tcp], timeout))
     if "connected" in out and "cannot" not in out:
-        return instance.tcp_serial
+        return tcp
     raise CommandError(
         f"Không kết nối được ADB tới instance {instance.index} ({instance.name}). "
-        "Hãy bật 'Gỡ lỗi ADB' trong Cài đặt > Khác của LDPlayer."
+        "LDPlayer: bật 'Gỡ lỗi ADB' trong Cài đặt > Khác. "
+        "MuMu: kiểm tra máy Android đã khởi động xong."
     )

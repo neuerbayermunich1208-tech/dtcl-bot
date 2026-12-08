@@ -1,6 +1,6 @@
 # dtcl-bot
 
-Bot tự chơi Đấu Trường Chân Lý (TFT Mobile bản VNG) trên LDPlayer 9, điều khiển qua ADB.
+Bot tự chơi Đấu Trường Chân Lý (TFT Mobile bản VNG) trên MuMu Player 12 hoặc LDPlayer 9, điều khiển qua ADB.
 Đội hình, chiến thuật và độ phân giải đổi bằng file cấu hình, không phải sửa code.
 
 > **Lưu ý:** dùng bot có thể vi phạm điều khoản sử dụng của game và có rủi ro khóa tài khoản.
@@ -22,8 +22,10 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 ## Cài đặt (Windows)
 
 1. Cài [Python 3.11+](https://www.python.org/downloads/) (nhớ tick "Add python.exe to PATH").
-2. Trong LDPlayer 9: **Cài đặt > Khác > Gỡ lỗi ADB** chọn **Mở kết nối cục bộ**.
-   **Cài đặt > Nâng cao > Độ phân giải**: 1280x720 (khuyên dùng; 1600x900 và 1920x1080 cũng chạy được).
+2. Trình giả lập (chọn một):
+   - **MuMu Player 12**: không cần bật gì thêm, ADB có sẵn. Độ phân giải 1600x900 hoặc 1280x720 đều được.
+   - **LDPlayer 9**: **Cài đặt > Khác > Gỡ lỗi ADB** chọn **Mở kết nối cục bộ**;
+     **Cài đặt > Nâng cao > Độ phân giải**: 1280x720 (1600x900 và 1920x1080 cũng chạy được).
 3. Tải code và cài thư viện:
 
    ```powershell
@@ -34,15 +36,16 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
    pip install -r requirements.txt
    ```
 
-4. Mở `config/bot.yaml`, sửa `ldplayer_dir` thành thư mục cài LDPlayer của bạn
-   (thư mục có `ldconsole.exe` và `adb.exe`).
+4. Mở `config/bot.yaml`:
+   - MuMu: `emulator: mumu` và `mumu_dir` là thư mục cài MuMu (mặc định `D:/Program Files/Netease/MuMuPlayer`).
+   - LDPlayer: `emulator: ldplayer` và `ldplayer_dir` là thư mục có `ldconsole.exe` và `adb.exe`.
 
 ## Chạy thử M1
 
-Bật LDPlayer trước, rồi trong thư mục dự án:
+Bật trình giả lập và khởi động máy Android trước, rồi trong thư mục dự án:
 
 ```powershell
-# 1. Liệt kê instance: phải thấy instance của bạn ở trạng thái "đang chạy"
+# 1. Liệt kê máy: phải thấy máy của bạn ở trạng thái "đang chạy"
 python -m tftbot instances
 
 # 2. Chụp màn hình ra file
@@ -56,8 +59,9 @@ python -m tftbot tap --instance 0 --ratio 0.5 0.5
 python -m tftbot drag --instance 0 300 500 700 400 --ms 500
 ```
 
-Nếu `instances` báo không tìm thấy chương trình: kiểm tra lại `ldplayer_dir`.
-Nếu báo không kết nối được ADB: kiểm tra đã bật "Gỡ lỗi ADB" và khởi động lại LDPlayer.
+Nếu `instances` báo không tìm thấy chương trình: kiểm tra lại `mumu_dir` hoặc `ldplayer_dir`
+(MuMu: tìm `MuMuManager.exe` trong thư mục cài; nếu nằm chỗ khác, có thể đặt `adb_path` riêng).
+Nếu báo không kết nối được ADB: MuMu thì chờ máy Android khởi động xong; LDPlayer thì bật "Gỡ lỗi ADB" và khởi động lại.
 Nếu chụp raw lỗi, bot tự chuyển sang PNG; có thể đặt hẳn `capture.method: png` trong `bot.yaml`.
 
 ## Tool calibrate
@@ -66,7 +70,7 @@ Dùng để vẽ vùng (ROI), lấy điểm bấm và cắt ảnh mẫu (templat
 vào `config/layouts/layout_1280x720.yaml`; template lưu ở `assets/templates/` với kích thước 1280x720.
 
 ```powershell
-python -m tftbot calibrate --instance 0          # chụp trực tiếp từ LDPlayer
+python -m tftbot calibrate --instance 0          # chụp trực tiếp từ trình giả lập
 python -m tftbot calibrate --image screenshots/lobby.png
 ```
 
@@ -96,7 +100,7 @@ giao tranh, chọn lõi, hết trận, và các popup hay gặp (thông báo, s�
 python -m pytest
 ```
 
-Test không cần LDPlayer: lệnh adb được thay bằng runner giả, ảnh được tạo trong test.
+Test không cần trình giả lập: lệnh adb được thay bằng runner giả, ảnh được tạo trong test.
 
 ## Cấu trúc
 
@@ -104,7 +108,8 @@ Test không cần LDPlayer: lệnh adb được thay bằng runner giả, ảnh 
 config/bot.yaml                  cấu hình chung
 config/layouts/                  layout theo %, mỗi độ phân giải/tỉ lệ một file
 assets/templates/                ảnh mẫu cắt ở 1280x720
-tftbot/device/ldplayer.py        dò instance qua ldconsole list2, tìm serial ADB
+tftbot/device/ldplayer.py        dò máy LDPlayer qua ldconsole list2, tìm serial ADB
+tftbot/device/mumu.py            dò máy MuMu qua MuMuManager info, cổng 16384 + 32*n
 tftbot/device/adb_client.py      chụp màn hình, tap, swipe, kéo thả có giữ, phím Back
 tftbot/device/capture.py         giải mã screencap raw/PNG
 tftbot/device/connect.py         ghép cấu hình → instance → AdbClient

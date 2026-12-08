@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Tool calibrate layout và cắt template")
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--image", help="Ảnh chụp màn hình có sẵn")
-    src.add_argument("--instance", type=int, help="Chỉ số instance LDPlayer để chụp trực tiếp")
+    src.add_argument("--instance", type=int, help="Chỉ số máy trong trình giả lập để chụp trực tiếp")
     parser.add_argument("--layout", default="config/layouts/layout_1280x720.yaml", help="File layout cần sửa")
     parser.add_argument("--config", default="config/bot.yaml")
     args = parser.parse_args(argv)
@@ -216,12 +216,11 @@ def main(argv: list[str] | None = None) -> None:
         if image is None:
             raise SystemExit(f"Không đọc được ảnh {args.image}")
     else:
-        from tftbot.device.connect import connect_instance, pick_instances
-        from tftbot.device.ldplayer import LDConsole
-        from tftbot.utils.config_loader import load_bot_config
+        from tftbot.device.connect import connect_instance, make_console, pick_instances
+                from tftbot.utils.config_loader import load_bot_config
 
         cfg = load_bot_config(args.config)
-        console = LDConsole(cfg.ldconsole_exe, timeout=cfg.adb.command_timeout_s)
+        console = make_console(cfg)
         inst = pick_instances(console.list_instances(), [args.instance])[0]
         client = connect_instance(cfg, inst)
         grab = client.screenshot

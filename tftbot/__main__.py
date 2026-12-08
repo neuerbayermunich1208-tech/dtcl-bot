@@ -17,8 +17,7 @@ import logging
 import sys
 
 from tftbot.device.adb_client import AdbClient
-from tftbot.device.connect import connect_instance, pick_instances
-from tftbot.device.ldplayer import LDConsole
+from tftbot.device.connect import connect_instance, make_console, pick_instances
 from tftbot.device.runner import CommandError
 from tftbot.utils.config_loader import BotConfig, ConfigError, load_bot_config, resolve_path
 from tftbot.utils.logging_setup import setup_logging
@@ -27,7 +26,7 @@ log = logging.getLogger("tftbot")
 
 
 def _client(cfg: BotConfig, index: int) -> AdbClient:
-    console = LDConsole(cfg.ldconsole_exe, timeout=cfg.adb.command_timeout_s)
+    console = make_console(cfg)
     inst = pick_instances(console.list_instances(), [index])[0]
     return connect_instance(cfg, inst)
 
@@ -40,15 +39,15 @@ def _to_px(client: AdbClient, values: list[float], ratio: bool) -> list[float]:
 
 
 def cmd_instances(cfg: BotConfig, args: argparse.Namespace) -> None:
-    """In danh sách instance LDPlayer."""
-    console = LDConsole(cfg.ldconsole_exe, timeout=cfg.adb.command_timeout_s)
+    """In danh sách máy của trình giả lập."""
+    console = make_console(cfg)
     found = console.list_instances()
     if not found:
         print("Không tìm thấy instance nào.")
     for i in found:
         res = f"{i.width}x{i.height}" if i.width else "?"
         state = "đang chạy" if i.running else "tắt"
-        print(f"[{i.index}] {i.name:<20} {state:<10} {res:<10} {i.emulator_serial}")
+        print(f"[{i.index}] {i.name:<20} {state:<10} {res:<10} {i.serial_hint or i.emulator_serial}")
 
 
 def cmd_screenshot(cfg: BotConfig, args: argparse.Namespace) -> None:
@@ -88,11 +87,11 @@ def cmd_drag(cfg: BotConfig, args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     """Tạo bộ phân tích tham số dòng lệnh."""
-    p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer")
+    p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer/MuMu")
     p.add_argument("--config", default="config/bot.yaml", help="File cấu hình chung")
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("instances", help="Liệt kê instance LDPlayer").set_defaults(func=cmd_instances)
+    sub.add_parser("instances", help="Liệt kê máy của trình giả lập").set_defaults(func=cmd_instances)
 
     s = sub.add_parser("screenshot", help="Chụp màn hình ra file")
     s.add_argument("--instance", type=int, default=0)
