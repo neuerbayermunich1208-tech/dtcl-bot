@@ -145,10 +145,13 @@ class GameReader:
         st.level = self._value(image, "ocr_regions.level", lambda t: parse_int(t, 1, 11))
         st.xp = self._value(image, "ocr_regions.xp", parse_xp)
         st.round = self._value(image, "ocr_regions.round", parse_round)
-        st.hp = self._value(image, "ocr_regions.hp", lambda t: parse_int(t, 0, 100))
         if with_shop:
             st.shop = self.read_shop(image)
             st.shop_open = any(st.shop)
         st.bench = self.read_bench(image)
         st.board_units, st.enemies = self.count_board(image)
+        # Ô máu của mình chỉ cố định khi đang giao tranh và shop đóng; lúc khác chỗ đó là dòng
+        # của người chơi khác trong bảng xếp hạng, đọc vào sẽ sai.
+        if st.enemies > 0 and not st.shop_open:
+            st.hp = self._value(image, "ocr_regions.hp", lambda t: parse_int(t, 0, 100))
         return st

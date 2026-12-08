@@ -172,7 +172,25 @@ def green_bars(image: np.ndarray, band: Rect, min_width: int = 25) -> list[tuple
 
 
 def red_bars(image: np.ndarray, band: Rect, min_width: int = 12) -> list[tuple[int, int]]:
-    """Tâm các thanh máu đỏ (quân địch hoặc quái) trong một dải ảnh."""
-    hsv = cv2.cvtColor(band.crop(image), cv2.COLOR_BGR2HSV)
+    """Tâm các thanh máu đỏ (quân địch hoặc quái) trong một dải ảnh.
+
+    Thanh máu thật là dải mảnh, đặc, có viền tối trên và dưới. Vết sơn đỏ trên nền bàn cờ
+    và màu đỏ trong ảnh thẻ shop bị loại vì loang lổ (độ đặc thấp) hoặc không có viền tối.
+    """
+    crop = band.crop(image)
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, (0, 180, 90), (8, 255, 255)) | cv2.inRange(hsv, (172, 180, 90), (180, 255, 255))
-    return _bars(mask, band, min_width)
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask)
+    out: list[tuple[int, int]] = []
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if w < min_width or h > 9 or area < 0.75 * w * h:
+            continue
+        top, bottom = y - 2, y + h + 1
+        if top < 0 or bottom >= gray.shape[0]:
+            continue
+        if gray[top, x:x + w].mean() > 60 or gray[bottom, x:x + w].mean() > 60:
+            continue
+        out.append((int(band.x + cents[i][0]), int(band.y + cents[i][1])))
+    return out

@@ -296,6 +296,36 @@ def test_bench_and_board_counts_on_real_screen(layout) -> None:  # type: ignore[
     assert st2.bench == [False, True, True, False, False, True, False, False, False]
 
 
+def test_red_bars_ignore_paint_and_card_art() -> None:
+    from tftbot.vision.objects import red_bars
+
+    image = np.full((200, 300, 3), 150, np.uint8)
+    # thanh máu thật: dải đỏ mảnh, đặc, viền tối trên dưới
+    image[48:57, 20:80] = (20, 20, 20)
+    image[50:55, 22:70] = (0, 0, 230)
+    # vết sơn đỏ loang lổ trên nền sáng
+    for i in range(0, 40, 3):
+        image[120 + (i % 7), 150 + i : 152 + i] = (0, 0, 230)
+    # mảng đỏ đặc nhưng không có viền tối (ảnh thẻ shop)
+    image[150:156, 20:70] = (0, 0, 230)
+    found = red_bars(image, Rect(0, 0, 300, 200))
+    assert len(found) == 1 and abs(found[0][1] - 52) <= 2
+
+
+def test_enemies_only_in_combat(layout) -> None:  # type: ignore[no-untyped-def]
+    reader = GameReader(layout, _NoOcr(), CHAMPS)
+    assert reader.read(img("combat_1")).enemies > 0
+    assert reader.read(img("planning_3")).enemies == 0
+
+
+class _NoOcr:
+    def read(self, image: np.ndarray) -> list[OcrText]:
+        return []
+
+    def read_line(self, image: np.ndarray) -> list[OcrText]:
+        return []
+
+
 rapidocr = pytest.importorskip("rapidocr", reason="chưa cài rapidocr")
 
 
