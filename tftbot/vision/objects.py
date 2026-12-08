@@ -193,22 +193,43 @@ def star_of_tag(tag: np.ndarray) -> int | None:
     return 2 if int((bright & pale).sum()) >= min_px else None
 
 
-def own_units(image: np.ndarray, band: Rect, scale: float = 1.0) -> list[UnitBar]:
-    """Mọi thanh máu xanh trong dải, kèm số sao. Thẻ sao nằm ngay trái mép thanh, hơi lệch xuống."""
+def own_bar_spans(image: np.ndarray, band: Rect, scale: float = 1.0) -> list[tuple[int, int, int]]:
+    """Thanh máu xanh của tướng phe mình trong dải: (x trái, x phải, y giữa), tọa độ ảnh gốc.
+
+    Đếm theo thành phần liền nhau thì thiếu (bài kiểm tra đọc màn hình trận 11: 3/9 ảnh đúng): thanh của
+    tướng cầm 3 món bị icon đồ cắt thành hai đoạn, thanh ở hàng trên bị khung tỉ lệ ra tướng của shop che còn
+    một mẩu ngắn. Ở đây nhận cả đoạn ngắn (từ 12 px) và ghép các đoạn cùng hàng cách nhau dưới 10 px thành
+    một thanh (cùng bộ ảnh: 8/9 đúng, ảnh còn lại bị chính thông báo "can't exceed" che). Chấm tròn xanh
+    của khung tỉ lệ bị loại vì cao hơn 6 px.
+    """
     hsv = cv2.cvtColor(band.crop(image), cv2.COLOR_BGR2HSV)
     mask = cv2.inRange(hsv, (45, 150, 150), (75, 255, 255))
-    n, _, stats, cents = cv2.connectedComponentsWithStats(mask)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    segs = sorted(
+        (int(x), int(y), int(w), int(h)) for x, y, w, h, area in stats[1:]
+        if w >= round(12 * scale) and h <= max(6, round(6 * scale)) and area >= w * 2
+    )
+    bars: list[list[int]] = []  # [x0, x1, y trên, cao]
+    gap = round(10 * scale)
+    for x, y, w, h in segs:
+        for bar in bars:
+            if abs(bar[2] - y) <= 2 and x - bar[1] <= gap and x >= bar[0]:
+                bar[1] = max(bar[1], x + w)
+                break
+        else:
+            bars.append([x, x + w, y, h])
+    return [(band.x + b[0], band.x + b[1], band.y + b[2] + b[3] // 2) for b in bars]
+
+
+def own_units(image: np.ndarray, band: Rect, scale: float = 1.0) -> list[UnitBar]:
+    """Mọi thanh máu xanh trong dải, kèm số sao. Thẻ sao nằm ngay trái mép thanh, hơi lệch xuống."""
     out: list[UnitBar] = []
-    for i in range(1, n):
-        x, y, w, h, area = stats[i]
-        if w < 25 * scale or h > 14 or area < w * 2:
-            continue
-        left, cy = band.x + int(x), band.y + int(cents[i][1])
+    for left, right, cy in own_bar_spans(image, band, scale):
         tag = image[
             max(0, cy - round(2 * scale)): cy + round(11 * scale),
-            max(0, left - round(17 * scale)): left - round(1 * scale),
+            max(0, left - round(17 * scale)): max(0, left - round(1 * scale)),
         ]
-        out.append(UnitBar((int(band.x + cents[i][0]), cy), star_of_tag(tag)))
+        out.append(UnitBar(((left + right) // 2, cy), star_of_tag(tag)))
     return out
 
 

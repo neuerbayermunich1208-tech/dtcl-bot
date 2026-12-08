@@ -26,6 +26,7 @@ from tftbot.strategy.shop import Roster, pick_sell, plan_buys
 from tftbot.strategy.streak import StreakTracker
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
+from tftbot.vision.bench_ref import BenchRef
 from tftbot.vision.item_bench import ItemBenchReader
 from tftbot.vision.layout import Layout
 from tftbot.vision.objects import CarouselScanner, CarouselUnit, MultiMatcher, OrbFinder
@@ -121,6 +122,8 @@ class InGameBrain:
     active: GameConfig | None = None    # cấu hình đang áp dụng (đã cộng tướng + hồ sơ kinh tế của bài)
     _active_key: tuple | None = None
     item_bench: ItemBenchReader | None = None  # M5: đọc bệ đồ
+    bench_ref: BenchRef | None = None  # nhận ô hàng chờ có tướng bằng mẫu nền ô trống (không cần thanh máu)
+    _occ_hits: dict[int, int] = field(default_factory=dict)  # ô -> số lần liền mẫu nền báo có tướng lạ
     recipes: dict[str, tuple[str, str]] = field(default_factory=dict)  # đồ hoàn chỉnh -> 2 mảnh
     board_names: dict[tuple[int, int], str] = field(default_factory=dict)  # ô bàn cờ -> tên tướng bot đặt
     given: dict[str, list[str]] = field(default_factory=dict)  # tướng -> đồ hoàn chỉnh đã ghép
@@ -154,6 +157,8 @@ class InGameBrain:
             self.carousel = CarouselScanner(self.layout)
         if self.item_matcher is None:
             self.item_matcher = MultiMatcher(scales=(1.0,))
+        if self.bench_ref is None:
+            self.bench_ref = BenchRef(self.layout)
         self.active = self.cfg
 
     @property
@@ -214,6 +219,9 @@ class InGameBrain:
         self._swapped.clear()
         self._swap_sell = None
         self._board_full_round = None
+        self._occ_hits.clear()
+        if self.bench_ref is not None:
+            self.bench_ref.reset()
         self._econ_augments = 0
         self._active_key = None
         self.active = self.cfg
@@ -304,7 +312,13 @@ class InGameBrain:
         # cảnh, không phải bàn trống thật: không xóa sổ tên, không kéo thả gì (trận thử 7: tướng thành "?").
         transition = st.enemies == 0 and st.board_units == 0 and (self._board_est > 0 or bool(self.board_names))
         lost = sum(1 for i, occ in enumerate(st.bench[:9]) if not occ and self.roster.bench[i] is not None)
-        if transition or lost >= 2:
+        home_planning = screen is Screen.PLANNING and st.enemies == 0 and not transition
+        view = self._bench_view(st, image)
+        if view is not None:
+            # Mẫu nền ô trống cho biết chắc ô nào có tướng, kể cả lúc thanh máu bị ẩn (giao tranh, chuyển cảnh).
+            st.bench = view
+            self.roster.sync(view)
+        elif transition or lost >= 2:
             if transition and st.round != self._transition_round:
                 self._transition_round = st.round
                 log.info("Chuyển cảnh (thanh máu bị ẩn): tạm không kéo thả")
@@ -314,6 +328,8 @@ class InGameBrain:
         elif st.bench:
             # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
             st.bench = [n is not None for n in self.roster.bench]
+        if home_planning:
+            self._learn_bench_ref(st, image)
         # Cấp không bao giờ giảm trong một trận: đọc ra thấp hơn mức đã thấy là đọc nhầm.
         if st.level is None and self._max_level:
             st.level = self._max_level  # đọc không ra: dùng cấp cao nhất đã thấy
@@ -408,6 +424,47 @@ class InGameBrain:
             return act
 
         return "wait"
+
+    def _learn_bench_ref(self, st: GameState, image: np.ndarray) -> None:
+        """Học mẫu nền ô trống ở giai đoạn 1 (hàng chờ gần như trống, đang ở sân nhà): ô không có thanh máu
+        và sổ ghi không có tướng."""
+        if self.bench_ref is None or not st.round or st.round[0] != 1 or not st.bench:
+            return
+        empty = [i for i, occ in enumerate(st.bench[:9]) if not occ and self.roster.bench[i] is None]
+        before = len(self.bench_ref.refs)
+        self.bench_ref.learn(image, empty)
+        if len(self.bench_ref.refs) != before:
+            log.info("Hàng chờ: đã có mẫu nền ô trống cho %d/9 ô", len(self.bench_ref.refs))
+
+    def _bench_view(self, st: GameState, image: np.ndarray) -> list[bool] | None:
+        """Ô hàng chờ nào có tướng, theo mẫu nền ô trống (None nếu chưa có mẫu hoặc đang ở sân khách).
+
+        Thanh máu vẫn là bằng chứng chắc nhất khi nó hiện: có thanh máu mà mẫu bảo trống thì mẫu của ô đó
+        sai, bỏ mẫu. Mẫu báo có tướng ở ô mà sổ ghi đang trống và không có thanh máu thì phải thấy 2 lần liền
+        mới tin (linh thú hay quả cầu đi ngang qua ô trống)."""
+        ref = self.bench_ref
+        if ref is None or not st.bench:
+            return None
+        occ = ref.occupied(image)
+        if occ is None:
+            return None
+        out: list[bool] = []
+        for i, bar in enumerate(st.bench[:9]):
+            known = i < len(self.roster.bench) and self.roster.bench[i] is not None
+            o = occ[i] if i < len(occ) else None
+            if o is False and bar:
+                log.info("Hàng chờ: mẫu nền ô %d sai (có thanh máu mà mẫu báo trống), bỏ mẫu", i + 1)
+                ref.drop(i)
+                o = None
+            if o is None:
+                o = bar if st.enemies == 0 else known
+            elif o and not bar and not known:
+                self._occ_hits[i] = self._occ_hits.get(i, 0) + 1
+                o = self._occ_hits[i] >= 2
+            if not o or bar or known:
+                self._occ_hits.pop(i, None)
+            out.append(bool(o))
+        return out
 
     def _carousel(self, image: np.ndarray, executor: Executor) -> str:
         assert self.carousel is not None

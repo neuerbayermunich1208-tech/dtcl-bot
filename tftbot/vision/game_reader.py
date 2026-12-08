@@ -20,7 +20,7 @@ import numpy as np
 
 from tftbot.utils.config_loader import load_yaml
 from tftbot.vision.layout import Layout
-from tftbot.vision.objects import UnitBar, green_bars, own_units, red_bars
+from tftbot.vision.objects import UnitBar, green_bars, own_bar_spans, own_units, red_bars
 from tftbot.vision.ocr import OcrEngine, match_name, parse_int, parse_round, parse_xp, prepare_crop
 
 log = logging.getLogger(__name__)
@@ -191,7 +191,7 @@ class GameReader:
         except KeyError:
             return 0, 0
         s = self.layout.scale
-        return len(green_bars(image, band, round(25 * s))), len(red_bars(image, band, round(12 * s)))
+        return len(own_bar_spans(image, band, s)), len(red_bars(image, band, round(12 * s)))
 
     # ---- máu của mình -----------------------------------------------------------------------
     #
