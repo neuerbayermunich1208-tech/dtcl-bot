@@ -81,6 +81,26 @@ class FlowConfig(_Strict):
     max_escapes: int = Field(4, ge=1)
 
 
+class GameConfig(_Strict):
+    """Hành động trong trận (M3): mua bán tướng, nhặt đồ, đi chợ."""
+
+    enabled: bool = True                  # false = chỉ điều hướng như M2
+    champions_file: str = "data/champions.yaml"
+    items_file: str = "data/items.yaml"
+    wanted: list[str] = Field(default_factory=list)  # tên tướng ưu tiên mua (M5 lấy từ đội hình)
+    buy_pairs: bool = True                # mua thêm tướng đã có để lên sao
+    fill_board: bool = True               # đầu trận mua tướng rẻ cho đủ quân
+    fill_until_stage: int = Field(3, ge=1, le=9)
+    fill_max_cost: int = Field(2, ge=1, le=5)
+    reserve_gold: int = Field(0, ge=0)    # luôn giữ lại bấy nhiêu vàng (M4 sẽ tự tính theo lãi)
+    place_units: bool = True              # kéo tướng từ hàng chờ lên bàn cờ cho đủ số ô theo cấp
+    sell_when_full: bool = True           # hàng chờ đầy thì bán bớt
+    pickup_orbs: bool = True
+    carousel: bool = True
+    orb_interval_s: float = Field(3.0, gt=0)
+    open_shop_interval_s: float = Field(4.0, gt=0)
+
+
 class HotkeyConfig(_Strict):
     """Phím tắt điều khiển."""
 
@@ -104,6 +124,7 @@ class BotConfig(_Strict):
     human: HumanConfig = Field(default_factory=HumanConfig)
     session: SessionConfig = Field(default_factory=SessionConfig)
     flow: FlowConfig = Field(default_factory=FlowConfig)
+    game: GameConfig = Field(default_factory=GameConfig)
     hotkeys: HotkeyConfig = Field(default_factory=HotkeyConfig)
 
     @property

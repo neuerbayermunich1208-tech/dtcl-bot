@@ -1,4 +1,4 @@
-# Thư viện cần cho bot (M1–M2)
+# Thư viện cần cho bot (M1–M3)
 numpy>=1.26
 opencv-python>=4.9        # cần bản có GUI (không phải -headless) để chạy calibrate
 PyYAML>=6.0
@@ -6,3 +6,5 @@ ruamel.yaml>=0.18         # ghi YAML mà vẫn giữ comment (dùng trong calibr
 pydantic>=2.6
 pytest>=8.0
 keyboard>=0.13          # phím tắt F8/F9 trên Windows
+rapidocr>=3.4            # OCR đọc vàng/cấp/shop (M3), tự tải mô hình lần chạy đầu
+onnxruntime>=1.18        # chạy mô hình OCR trên CPU

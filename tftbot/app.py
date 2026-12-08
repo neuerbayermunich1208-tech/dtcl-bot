@@ -4,20 +4,43 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import TYPE_CHECKING
 
 from tftbot.core.controls import Controls
 from tftbot.core.executor import AdbExecutor, DryRunExecutor, Executor
 from tftbot.core.humanizer import Humanizer
 from tftbot.core.session import Session
-from tftbot.core.state import GameFlow, StuckError
+from tftbot.core.state import GameFlow, InGameHandler, StuckError, idle_in_game
 from tftbot.device.adb_client import AdbClient
 from tftbot.device.runner import CommandError
 from tftbot.utils.config_loader import BotConfig
 from tftbot.utils.logging_setup import save_error_screenshot
-from tftbot.vision.layout import load_layout
+from tftbot.vision.layout import Layout, load_layout
 from tftbot.vision.screen_detector import ScreenDetector
 
+if TYPE_CHECKING:
+    from tftbot.core.brain import InGameBrain
+
 log = logging.getLogger(__name__)
+
+
+def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
+    """Tạo bộ não trong trận (M3). Thiếu OCR hoặc tắt trong cấu hình thì trả về None (chỉ điều hướng)."""
+    if not cfg.game.enabled:
+        log.info("game.enabled = false: bot chỉ điều hướng, không mua bán trong trận")
+        return None
+    from tftbot.core.brain import InGameBrain, load_items
+    from tftbot.vision.game_reader import GameReader, load_champions
+    from tftbot.vision.ocr import RapidOcrEngine
+
+    try:
+        ocr = RapidOcrEngine()
+    except RuntimeError as exc:
+        log.error("%s. Bot sẽ chỉ điều hướng như M2.", exc)
+        return None
+    champions = load_champions(cfg.game.champions_file)
+    reader = GameReader(layout, ocr, champions)
+    return InGameBrain(layout, reader, cfg.game, champions, load_items(cfg.game.items_file))
 
 
 def run_bot(
@@ -37,13 +60,17 @@ def run_bot(
     executor: Executor = DryRunExecutor() if dry_run else AdbExecutor(client, Humanizer(cfg.human, layout.scale))
     session = Session(cfg.session)
     pending_break = {"value": False}
+    brain = make_brain(cfg, layout)
+    handler: InGameHandler = brain if brain is not None else idle_in_game
 
     def game_done() -> None:
+        if brain is not None:
+            brain.reset()
         session.finish_game()
         log.info("Đã xong %d/%d trận", session.games_finished, cfg.session.max_games)
         pending_break["value"] = True
 
-    flow = GameFlow(detector, layout, executor, cfg.flow, on_game_finished=game_done)
+    flow = GameFlow(detector, layout, executor, cfg.flow, in_game_handler=handler, on_game_finished=game_done)
     log.info("Bắt đầu %s (màn hình %dx%d)", "chạy thử (dry-run)" if dry_run else "chạy", *size)
 
     while not controls.stopped:

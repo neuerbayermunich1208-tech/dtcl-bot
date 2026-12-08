@@ -75,6 +75,22 @@ flow:
     combat: 180
     augment: 60
 
+# Hành động trong trận (M3). enabled: false để bot chỉ điều hướng như M2.
+game:
+  enabled: true
+  wanted: []                    # tên tướng (tiếng Anh) muốn ưu tiên mua, vd. [Jinx, Vi]
+  buy_pairs: true               # mua thêm tướng đã có để lên sao
+  fill_board: true              # đầu trận mua tướng rẻ cho đủ quân
+  fill_until_stage: 3
+  fill_max_cost: 2
+  reserve_gold: 0               # vàng luôn giữ lại (M4 sẽ tự tính theo lãi)
+  place_units: true             # kéo tướng từ hàng chờ lên bàn cờ
+  sell_when_full: true          # hàng chờ đầy thì bán bớt
+  pickup_orbs: true             # đi nhặt quả cầu đồ rơi
+  carousel: true                # vòng đi chợ: chạy tới tướng mang đồ cần nhất
+  orb_interval_s: 3.0
+  open_shop_interval_s: 4.0
+
 hotkeys:
   pause: F8                     # tạm dừng / chạy tiếp
   stop: F9                      # dừng hẳn

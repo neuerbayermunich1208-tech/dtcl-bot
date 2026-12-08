@@ -1,0 +1,178 @@
+"""Tìm nhiều vật thể cùng loại trên màn hình: quả cầu đồ rơi, tướng ở vòng đi chợ, thanh máu.
+
+Khác `TemplateMatcher.find` (chỉ lấy một kết quả tốt nhất), ở đây cần mọi vị trí vượt ngưỡng,
+nên dùng khớp ảnh mẫu màu + loại bỏ trùng lặp (non-maximum suppression).
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from tftbot.utils.config_loader import resolve_path
+from tftbot.vision.layout import Layout, Rect
+
+log = logging.getLogger(__name__)
+
+ORB_TEMPLATES = ("orbs/orb_blue.png", "orbs/orb_gray.png", "orbs/orb_gray_2.png")
+EYE_TEMPLATE = "carousel/eye.png"
+
+
+@dataclass(frozen=True)
+class Found:
+    """Một vật thể tìm thấy: tên ảnh mẫu, điểm khớp và vùng pixel."""
+
+    name: str
+    score: float
+    rect: Rect
+
+    @property
+    def center(self) -> tuple[int, int]:
+        """Tâm vùng."""
+        return self.rect.center
+
+
+def _iou(a: Rect, b: Rect) -> float:
+    x1, y1 = max(a.x, b.x), max(a.y, b.y)
+    x2, y2 = min(a.x + a.w, b.x + b.w), min(a.y + a.h, b.y + b.h)
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    union = a.w * a.h + b.w * b.h - inter
+    return inter / union if union else 0.0
+
+
+def non_max_suppression(items: list[Found], overlap: float = 0.3) -> list[Found]:
+    """Giữ kết quả điểm cao nhất trong mỗi cụm chồng lấn nhau."""
+    kept: list[Found] = []
+    for it in sorted(items, key=lambda f: f.score, reverse=True):
+        if all(_iou(it.rect, k.rect) < overlap for k in kept):
+            kept.append(it)
+    return kept
+
+
+class MultiMatcher:
+    """Khớp ảnh mẫu màu ở nhiều tỉ lệ và trả về mọi vị trí vượt ngưỡng."""
+
+    def __init__(self, root: str | Path = "assets/templates", scales: tuple[float, ...] = (0.8, 0.9, 1.0, 1.1, 1.25)):
+        self.root = resolve_path(root)
+        self.scales = scales
+        self._cache: dict[str, np.ndarray] = {}
+
+    def available(self, name: str) -> bool:
+        """Ảnh mẫu có tồn tại không."""
+        return (self.root / name).exists()
+
+    def _load(self, name: str) -> np.ndarray:
+        if name not in self._cache:
+            img = cv2.imread(str(self.root / name), cv2.IMREAD_COLOR)
+            if img is None:
+                raise FileNotFoundError(f"Không đọc được ảnh mẫu {self.root / name}")
+            self._cache[name] = img
+        return self._cache[name]
+
+    def find_all(
+        self, screen: np.ndarray, name: str, roi: Rect | None, threshold: float, base_scale: float = 1.0
+    ) -> list[Found]:
+        """Mọi vị trí khớp `name` trong `roi` với điểm >= threshold (đã lọc trùng)."""
+        region = roi.crop(screen) if roi else screen
+        ox, oy = (roi.x, roi.y) if roi else (0, 0)
+        tpl0 = self._load(name)
+        found: list[Found] = []
+        for s in self.scales:
+            k = base_scale * s
+            tpl = cv2.resize(tpl0, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+            th, tw = tpl.shape[:2]
+            if th > region.shape[0] or tw > region.shape[1]:
+                continue
+            res = cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED)
+            ys, xs = np.where(res >= threshold)
+            for y, x in zip(ys, xs):
+                found.append(Found(name, float(res[y, x]), Rect(int(ox + x), int(oy + y), tw, th)))
+        return non_max_suppression(found)
+
+
+class OrbFinder:
+    """Tìm quả cầu đồ rơi (xanh dương, xám) trên bàn cờ."""
+
+    def __init__(self, layout: Layout, matcher: MultiMatcher | None = None, threshold: float = 0.58) -> None:
+        self.layout = layout
+        self.matcher = matcher or MultiMatcher()
+        self.threshold = threshold
+        self.templates = [t for t in ORB_TEMPLATES if self.matcher.available(t)]
+
+    def find(self, image: np.ndarray) -> list[Found]:
+        """Danh sách quả cầu tìm thấy, đã lọc trùng giữa các loại."""
+        try:
+            roi = self.layout.rect("orb_roi")
+        except KeyError:
+            return []
+        out: list[Found] = []
+        for t in self.templates:
+            out += self.matcher.find_all(image, t, roi, self.threshold, self.layout.scale)
+        return non_max_suppression(out)
+
+
+@dataclass(frozen=True)
+class CarouselUnit:
+    """Một tướng trên vòng đi chợ: vị trí biểu tượng đồ và điểm bấm để chạy tới."""
+
+    item_rect: Rect
+    target: tuple[int, int]
+    item: str | None = None
+
+
+class CarouselScanner:
+    """Tìm các tướng ở vòng đi chợ qua biểu tượng con mắt phía trên ô đồ của mỗi tướng.
+
+    Bố cục cố định: [con mắt] ở trên, [biểu tượng đồ] ngay dưới, tướng đứng dưới biểu tượng đồ.
+    """
+
+    def __init__(self, layout: Layout, matcher: MultiMatcher | None = None, threshold: float = 0.75) -> None:
+        self.layout = layout
+        self.matcher = matcher or MultiMatcher(scales=(0.9, 1.0, 1.1))
+        self.threshold = threshold
+
+    def scan(self, image: np.ndarray) -> list[CarouselUnit]:
+        """Danh sách tướng thấy được trên vòng đi chợ."""
+        if not self.matcher.available(EYE_TEMPLATE):
+            return []
+        try:
+            roi = self.layout.rect("carousel_roi")
+        except KeyError:
+            roi = None
+        s = self.layout.scale
+        units: list[CarouselUnit] = []
+        for eye in self.matcher.find_all(image, EYE_TEMPLATE, roi, self.threshold, s):
+            size = round(30 * s)
+            ix = eye.rect.x + eye.rect.w // 2 - size // 2
+            iy = eye.rect.y + eye.rect.h + round(10 * s)
+            item = Rect(ix, iy, size, size)
+            target = (item.x + size // 2, item.y + size + round(40 * s))
+            units.append(CarouselUnit(item, target))
+        return units
+
+
+def _bars(mask: np.ndarray, band: Rect, min_width: int) -> list[tuple[int, int]]:
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask)
+    out: list[tuple[int, int]] = []
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if w >= min_width and h <= 14 and area >= w * 2:
+            out.append((int(band.x + cents[i][0]), int(band.y + cents[i][1])))
+    return out
+
+
+def green_bars(image: np.ndarray, band: Rect, min_width: int = 25) -> list[tuple[int, int]]:
+    """Tâm các thanh máu xanh lá (tướng phe mình) trong một dải ảnh."""
+    hsv = cv2.cvtColor(band.crop(image), cv2.COLOR_BGR2HSV)
+    return _bars(cv2.inRange(hsv, (45, 150, 150), (75, 255, 255)), band, min_width)
+
+
+def red_bars(image: np.ndarray, band: Rect, min_width: int = 12) -> list[tuple[int, int]]:
+    """Tâm các thanh máu đỏ (quân địch hoặc quái) trong một dải ảnh."""
+    hsv = cv2.cvtColor(band.crop(image), cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (0, 180, 90), (8, 255, 255)) | cv2.inRange(hsv, (172, 180, 90), (180, 255, 255))
+    return _bars(mask, band, min_width)

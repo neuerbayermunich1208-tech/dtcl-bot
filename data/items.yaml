@@ -1,0 +1,14 @@
+# Đồ thành phần. `priority` càng nhỏ càng được ưu tiên ở vòng đi chợ khi chưa có đội hình (M3).
+# `template`: ảnh biểu tượng trong assets/templates/items/ (cắt ở 1280x720 bằng tool calibrate, phím t).
+# Thiếu ảnh mẫu thì bot không nhận ra món đó và chọn tướng gần giữa nhất.
+components:
+  bf_sword:        {name: B.F. Sword,            template: items/bf_sword.png,        priority: 2}
+  recurve_bow:     {name: Recurve Bow,           template: items/recurve_bow.png,     priority: 3}
+  rod:             {name: Needlessly Large Rod,  template: items/rod.png,             priority: 3}
+  tear:            {name: Tear of the Goddess,   template: items/tear.png,            priority: 4}
+  chain_vest:      {name: Chain Vest,            template: items/chain_vest.png,      priority: 4}
+  negatron_cloak:  {name: Negatron Cloak,        template: items/negatron_cloak.png,  priority: 5}
+  giants_belt:     {name: "Giant's Belt",        template: items/giants_belt.png,     priority: 5}
+  sparring_gloves: {name: Sparring Gloves,       template: items/sparring_gloves.png, priority: 6}
+  spatula:         {name: Spatula,               template: items/spatula.png,         priority: 1}
+  frying_pan:      {name: Frying Pan,            template: items/frying_pan.png,      priority: 1}

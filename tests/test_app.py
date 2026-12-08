@@ -21,6 +21,7 @@ class FakeClient:
 
 def test_run_bot_stops_on_controls(tmp_path: Path):
     cfg = BotConfig()
+    cfg.game.enabled = False  # không nạp OCR cho nhanh
     cfg.flow.tick_s = 0.01
     client = FakeClient()
     controls = Controls()
@@ -32,6 +33,7 @@ def test_run_bot_stops_on_controls(tmp_path: Path):
 
 def test_run_bot_reports_stuck(tmp_path: Path):
     cfg = BotConfig()
+    cfg.game.enabled = False  # không nạp OCR cho nhanh
     cfg.flow.tick_s = 0.001
     cfg.flow.unknown_timeout_s = 0.01
     cfg.flow.max_escapes = 1
