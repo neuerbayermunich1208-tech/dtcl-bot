@@ -9,13 +9,48 @@ base_resolution: [1280, 720]
 # Ngưỡng điểm khớp ảnh mẫu mặc định (0–1), dùng từ M2.
 match_threshold: 0.82
 
-# Dấu hiệu nhận ra từng màn hình (M2). Mỗi mục: template (trong assets/templates/) + roi.
-# Tên dự kiến: lobby, queue, accept, loading, carousel, planning, combat, augment, game_over.
-screens: {}
+# Dấu hiệu nhận ra từng màn hình (M2). Mỗi mục: template (trong assets/templates/) + roi,
+# tùy chọn threshold và priority (số lớn thắng khi hai màn hình cùng khớp).
+# Tên hợp lệ: lobby, mode_pick (bảng thẻ chế độ), mode_select (phòng chờ có nút START), queue, accept, loading, carousel, planning, combat,
+#             augment, game_over, post_game, popup.
+screens:
+  popup: {template: [{template: screens/popup_settings.png, roi: [0.0, 0.0667, 0.3531, 0.1583]}, {template: 
+          screens/popup_settings_ingame.png, roi: [0.0328, 0.1167, 0.3375, 0.1417]}], roi: [0.0, 0.0667, 0.3703, 0.1917],
+    priority: 40}
+  augment: {template: screens/augment_title.png, roi: [0.3125, 0.0306, 0.375, 0.1667], priority: 30}
+  game_over: {template: screens/game_over_exit.png, roi: [0.3711, 0.5389, 0.2578, 0.1167], priority: 30}
+  accept: {template: screens/accept_button.png, roi: [0.3344, 0.6917, 0.3328, 0.1667], priority: 30}
+  combat: {template: screens/combat_banner.png, roi: [0.3711, 0.1167, 0.2578, 0.1583], priority: 25}
+  mode_pick: {template: screens/mode_pick_normal.png, roi: [0.2406, 0.3667, 0.225, 0.1083], priority: 20}
+  planning: {template: [{template: screens/planning_reroll.png, roi: [0.8719, 0.6417, 0.1281, 0.1167]}, {template: 
+          screens/planning_buyxp.png, roi: [0.0, 0.8306, 0.1375, 0.1167]}], roi: [0.0, 0.6417, 1.0, 0.3056], priority: 
+      20}
+  post_game: {template: screens/post_game_play_again.png, roi: [0.5664, 0.775, 0.4336, 0.175], priority: 20}
+  carousel: {template: [{template: screens/carousel_button.png, roi: [0.8109, 0.6667, 0.1891, 0.3333]}, {template: 
+          screens/ingame_topleft.png, roi: [0.0, 0.0, 0.2016, 0.1778]}], roi: [0.0, 0.0, 1.0, 1.0], priority: 5}
+  lobby: {template: screens/lobby_play.png, roi: [0.6758, 0.7639, 0.2578, 0.175], priority: 10}
+  mode_select: {template: screens/mode_select_start.png, roi: [0.6391, 0.7583, 0.3281, 0.1833], priority: 10}
+  loading: {template: [{template: screens/loading_bar.png, roi: [0.1766, 0.9056, 0.1406, 0.0944]}, {template: 
+          screens/loading_bar_exit.png, roi: [0.1437, 0.9056, 0.1406, 0.0944]}], roi: [0.1437, 0.9056, 0.1735, 0.0944], 
+      priority: 10}
+  queue: {template: screens/queue_header.png, roi: [0.0, 0.0, 0.293, 0.1333], priority: 0}
 
 # Điểm bấm của các nút (M2–M4).
-# Tên dự kiến: find_match, accept, play_again, exit_game, reroll, buy_xp, close_popup.
-buttons: {}
+# M2 dùng: play (sảnh), normal_mode (thẻ Normal), find_match (nút START phòng chờ), accept, exit_game, play_again,
+#          close_popup (nút X của popup hay gặp), augment_middle (thẻ lõi ở giữa).
+# M3–M4 thêm: reroll, buy_xp.
+buttons:
+  play: [0.797, 0.847]
+  normal_mode: [0.397, 0.289]
+  find_match: [0.801, 0.847]
+  accept: [0.5, 0.774]
+  augment_middle: [0.5, 0.556]
+  exit_game: [0.5, 0.596]
+  play_again: [0.8125, 0.861]
+  close_popup: [0.891, 0.144]
+  reroll: [0.945, 0.7]
+  buy_xp: [0.055, 0.889]
+  close_popup_ingame: [0.846, 0.185]
 
 # Vùng đọc OCR (M3). Tên dự kiến: gold, level, xp, hp, round.
 ocr_regions: {}

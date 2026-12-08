@@ -50,6 +50,44 @@ class LoggingConfig(_Strict):
     screenshot_on_error: bool = True
 
 
+class HumanConfig(_Strict):
+    """Hành vi giống người: độ trễ và lệch tọa độ."""
+
+    action_delay_ms: tuple[int, int] = (180, 450)
+    tap_jitter_px: int = Field(4, ge=0, le=30)
+    think_delay_ms: tuple[int, int] = (600, 1500)
+
+
+class SessionConfig(_Strict):
+    """Giới hạn một phiên chạy."""
+
+    max_games: int = Field(5, ge=1)
+    break_between_games_s: tuple[int, int] = (60, 240)
+    stop_after_hours: float = Field(3, gt=0)
+
+
+class FlowConfig(_Strict):
+    """Nhịp vòng lặp và thời gian chờ tối đa (giây) cho từng màn hình."""
+
+    tick_s: float = Field(1.0, gt=0)
+    timeouts_s: dict[str, float] = Field(
+        default_factory=lambda: {
+            "lobby": 30, "mode_pick": 20, "mode_select": 30, "accept": 20, "post_game": 30, "game_over": 60, "popup": 20,
+            "queue": 600, "loading": 240, "carousel": 90, "planning": 120, "combat": 180, "augment": 60,
+        }
+    )
+    unknown_timeout_s: float = Field(25, gt=0)
+    max_retries: int = Field(3, ge=1)
+    max_escapes: int = Field(4, ge=1)
+
+
+class HotkeyConfig(_Strict):
+    """Phím tắt điều khiển."""
+
+    pause: str = "F8"
+    stop: str = "F9"
+
+
 class BotConfig(_Strict):
     """Cấu hình chung `config/bot.yaml`."""
 
@@ -63,6 +101,10 @@ class BotConfig(_Strict):
     input: InputConfig = Field(default_factory=InputConfig)
     adb: AdbConfig = Field(default_factory=AdbConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    human: HumanConfig = Field(default_factory=HumanConfig)
+    session: SessionConfig = Field(default_factory=SessionConfig)
+    flow: FlowConfig = Field(default_factory=FlowConfig)
+    hotkeys: HotkeyConfig = Field(default_factory=HotkeyConfig)
 
     @property
     def ldconsole_exe(self) -> Path:
