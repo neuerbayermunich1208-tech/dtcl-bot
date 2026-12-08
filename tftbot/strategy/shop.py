@@ -161,6 +161,8 @@ def plan_buys(
         return None
 
     ranked = sorted((r, i) for i in range(len(state.shop)) if (r := rank(i)) is not None)
+    # bản thứ 3 gộp với bản ở hàng chờ làm trống ra một ô: mua trước, để tướng xếp sau nó có chỗ ngay trong nhịp này
+    ranked.sort(key=lambda x: not (counts[state.shop[x[1]]] % 3 == 2 and state.shop[x[1]] in roster.bench))
     picks: list[int] = []
     for (tier, _), slot in ranked:
         name = state.shop[slot]
@@ -182,7 +184,10 @@ def plan_buys(
         gold -= cost
         counts[name] += 1
         units += 0 if completes else 1
-        free -= 0 if completes else 1
+        if not completes:
+            free -= 1
+        elif name in roster.bench:
+            free += 1  # bản thứ 3 gộp với bản đang nằm ở hàng chờ: ô đó trống ra, mua tiếp được ngay trong nhịp này
     return picks
 
 

@@ -285,7 +285,7 @@ def test_spares_are_kept_while_board_is_short_or_early() -> None:
 
 
 def test_all_in_sells_spares_when_about_to_die() -> None:
-    s = bench_state(level=8, round=(5, 2), board_units=8, gold=3, bench=[True, True] + [False] * 7)
+    s = bench_state(level=8, round=(5, 2), board_units=8, gold=1, bench=[True, True] + [False] * 7)
     b = brain(s, "ahri_alune", place_units=False)
     b.hp, b._hp_round = 9, (5, 2)
     b.reader.state.hp = 9  # type: ignore[attr-defined]
@@ -463,7 +463,7 @@ def test_buy_and_roll_forget_remembered_shop_and_gold() -> None:
 
 
 def test_all_in_never_sells_unknown_unit() -> None:
-    s = bench_state(level=8, round=(5, 2), board_units=8, gold=3, bench=[True, True] + [False] * 7)
+    s = bench_state(level=8, round=(5, 2), board_units=8, gold=1, bench=[True, True] + [False] * 7)
     b = brain(s, "ahri_alune", place_units=False)
     b.hp, b._hp_round = 9, (5, 2)
     b.reader.state.hp = 9  # type: ignore[attr-defined]
@@ -519,3 +519,53 @@ def test_must_roll_spends_before_items_and_reshuffling() -> None:
     b.board_names.update({(3, 3): "Garen"})                 # Garen đứng sai hàng: việc xếp lại để sau khi roll
     assert b._must_roll(s)
     assert step(b) == "roll"
+
+
+def test_all_in_rolls_first_and_sells_only_when_bench_is_crowded() -> None:
+    """Còn vàng thì roll ngay; bán all in trước khi roll chỉ khi hàng chờ sắp đầy (không còn chỗ mua)."""
+    s = bench_state(level=8, round=(5, 2), board_units=8, gold=20, bench=[True, True] + [False] * 7)
+    b = brain(s, "ahri_alune", place_units=False)
+    b.hp, b._hp_round = 9, (5, 2)
+    b.reader.state.hp = 9  # type: ignore[attr-defined]
+    b.roster.bench[:2] = ["Bard", "Zoe"]
+    b.roster.owned.update({"Bard": 1, "Zoe": 1})
+    assert step(b) == "roll"
+    full = bench_state(level=8, round=(5, 2), board_units=8, gold=20, bench=[True] * 8 + [False])
+    b2 = brain(full, "ahri_alune", place_units=False)
+    b2.hp, b2._hp_round = 9, (5, 2)
+    b2.reader.state.hp = 9  # type: ignore[attr-defined]
+    b2.roster.bench[:8] = ["Bard"] + ["Zoe"] * 7
+    b2.roster.owned.update({"Bard": 1, "Zoe": 7})
+    assert step(b2).startswith("sell:")
+
+
+def test_third_copy_is_bought_even_while_buying_is_paused() -> None:
+    """Mua hụt một lần thì ngừng mua tới hết vòng, nhưng bản thứ 3 (gộp lên sao, không cần ô trống) vẫn mua."""
+    s = st(gold=20, level=6, round=(3, 5), board_units=6, shop=["Bard", "Garen", None, None, None],
+           bench=[True] * 9)
+    b = brain(s, "classical_jhin", sell_when_full=False)
+    b.roster.bench[:] = ["Bard", "Bard"] + ["Zoe"] * 7
+    b.roster.owned.update({"Bard": 2, "Zoe": 7})
+    b._buy_blocked, b._buy_blocked_round = True, (3, 5)
+    assert step(b) == "buy:Bard"
+    # lần mua đó lại hụt (sổ ghi sai): không bấm lại tướng đó trong vòng này
+    b._pending_buy = None
+    b.roster.owned["Bard"] = 2
+    b._buy_blocked, b._buy_blocked_round = True, (3, 5)
+    assert not step(b).startswith("buy")
+
+
+def test_third_copy_frees_a_bench_slot_for_the_next_buy() -> None:
+    """Hàng chờ 8/9: bản thứ 3 gộp với 2 bản ở hàng chờ làm trống ra một ô, nên tướng của bài mua được ngay."""
+    s = st(gold=30, level=6, round=(3, 5), board_units=6, shop=["Bard", "Jhin", None, None, None],
+           bench=[True] * 8 + [False])
+    r = Roster()
+    r.bench[:8] = ["Bard", "Bard"] + ["Zoe"] * 6
+    r.owned.update({"Bard": 2, "Zoe": 6})
+    cfg = GameConfig(wanted=["Jhin"])
+    picks = plan_buys(s, r, cfg, CHAMPS)
+    assert sorted(picks) == [0, 1]
+    r2 = Roster()
+    r2.bench[:8] = ["Zoe"] * 8
+    r2.owned.update({"Zoe": 8})
+    assert plan_buys(s, r2, cfg, CHAMPS) == []          # không có bản gộp: vẫn chừa 1 ô trống như cũ

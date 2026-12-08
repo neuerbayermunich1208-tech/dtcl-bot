@@ -170,6 +170,7 @@ class InGameBrain:
     _traits_logged: tuple | str = ""     # dòng "hệ đang kích" và "vị trí" gần nhất đã ghi
     _look_round: tuple[int, int] | None = None  # vòng đã hạ shop nhìn quanh sân
     _missed_logged: set[tuple] = field(default_factory=set)  # (vòng, shop) đã ghi dòng "bỏ lỡ bản lên sao"
+    _upgrade_tried: set[tuple] = field(default_factory=set)  # (vòng, tướng) đã thử mua bản lên sao lúc đang ngừng mua
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -298,6 +299,7 @@ class InGameBrain:
         self._traits_logged = ""
         self._look_round = None
         self._missed_logged.clear()
+        self._upgrade_tried.clear()
         self._occ_hits.clear()
         if self.bench_ref is not None:
             self.bench_ref.reset()
@@ -449,11 +451,14 @@ class InGameBrain:
                 return "open_shop"
 
         # Thấy tướng của bài trong shop là mua ngay, trước cả nhặt cầu (bấm cầu làm đóng shop, lỡ mất tướng).
-        buys = (
-            plan_buys(st, self.roster, cfg, self.champions, self.roll_done, set(self.board_names.values()),
-                      self.traits)
-            if not self._buy_blocked else []
-        )
+        buys = plan_buys(st, self.roster, cfg, self.champions, self.roll_done, set(self.board_names.values()),
+                         self.traits)
+        if self._buy_blocked:
+            # Mua hụt (thường vì hàng chờ đầy) thì tạm ngừng mua tới hết vòng, TRỪ bản thứ 3 của một tướng: game tự
+            # gộp lên sao nên không cần ô trống. Mỗi tướng chỉ thử lại một lần mỗi vòng, kẻo bấm mãi khi sổ ghi sai.
+            buys = [s for s in buys if self.roster.owned[st.shop[s]] % 3 == 2
+                    and (st.round, st.shop[s]) not in self._upgrade_tried]
+            self._upgrade_tried.update((st.round, st.shop[s]) for s in buys)
         urgent = [s for s in buys if st.shop[s] in cfg.wanted or self.roster.owned[st.shop[s]] % 3 == 2]
         self._note_missed_upgrades(st, buys)
         if urgent:
@@ -539,7 +544,10 @@ class InGameBrain:
         # lại vị trí, đổi tướng, ghép đồ để sau khi roll xong. Trận thử 14 vòng 4-6 (máu 11): giữa các lần roll bot
         # chen phát đồ 4 lần liền, mỗi lần 1–3 giây, hết giờ vẫn còn vàng.
         if self._must_roll(st):
-            if planning and (act := self._all_in_sell(st, cfg, executor)):
+            # còn vàng thì roll trước; chỉ bán all in ngay khi hàng chờ sắp đầy (dưới 2 ô trống, không còn chỗ mua).
+            # Hết vàng roll thì luồng thường bên dưới bán all in lấy vàng rồi roll tiếp.
+            crowded = bool(st.bench) and sum(1 for b in st.bench if not b) < 2
+            if planning and crowded and (act := self._all_in_sell(st, cfg, executor)):
                 return act
             if (act := self._spend(st, executor)) is not None:
                 return act
