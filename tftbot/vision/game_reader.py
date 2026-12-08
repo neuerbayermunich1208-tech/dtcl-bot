@@ -165,12 +165,15 @@ class GameReader:
         s = self.layout.scale
         h = image.shape[0]
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-        mask = cv2.inRange(hsv, (100, 110, 160), (112, 200, 255))
+        # Thanh dưới tên linh thú lúc xanh dương nhạt, lúc vàng (thấy cả hai trên máy thật).
+        mask = cv2.inRange(hsv, (100, 110, 160), (112, 200, 255)) | cv2.inRange(hsv, (20, 150, 160), (30, 215, 255))
         n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         for i in range(1, n):
             x, y, w, bh, area = stats[i]
             if not (30 * s <= w <= 120 * s and 3 * s <= bh <= 10 * s and area >= 0.7 * w * bh and y > 0.28 * h):
                 continue
+            if x > 0.55 * image.shape[1]:
+                continue  # linh thú đối thủ (khi đánh sân khách) đứng bên phải
             x0, y0 = max(int(x - 90 * s), 0), max(int(y - 34 * s), 0)
             crop = image[y0 : int(y - 6 * s), x0 : int(x + w + 70 * s)]
             if crop.size == 0:

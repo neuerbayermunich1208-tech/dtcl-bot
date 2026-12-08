@@ -108,6 +108,12 @@ class SeqReader:
     def read(self, image: np.ndarray, with_shop: bool = True) -> GameState:
         return self.states.pop(0) if len(self.states) > 1 else self.states[0]
 
+    def find_own_name(self, image: np.ndarray) -> str | None:
+        return None
+
+    def read_hp(self, image: np.ndarray, own_name: str) -> int | None:
+        return None
+
 
 class NoOrbs:
     def find(self, image: np.ndarray) -> list:

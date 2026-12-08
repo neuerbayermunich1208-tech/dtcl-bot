@@ -250,21 +250,24 @@ class InGameBrain:
 
     def _update_hp(self, st: GameState, image: np.ndarray, now: float) -> None:
         """Đọc máu của mình, thưa thôi (mỗi lần OCR cả bảng mất ~1 giây). Shop mở thì bảng bị che."""
-        if not st.shop_open and now - self._last_hp_read >= HP_INTERVAL_S:
-            self._last_hp_read = now
-            if self.own_name is None:
-                # Thanh xanh dương nhạt chỉ có dưới linh thú của mình (của đối thủ màu khác),
-                # nên đọc được cả lúc giao tranh. Bot hay mở shop ngay lúc chuẩn bị nên phải
-                # tận dụng những lúc shop đóng này.
+        if now - self._last_hp_read < HP_INTERVAL_S:
+            st.hp = self.hp
+            return
+        if self.own_name is None:
+            # Nhãn tên trên linh thú không bị shop che. Chỉ học lúc không có quân địch (đang ở
+            # bàn nhà), vì lúc đánh sân khách có cả linh thú đối thủ.
+            if st.enemies == 0:
+                self._last_hp_read = now
                 self.own_name = self.reader.find_own_name(image)
                 if self.own_name:
                     log.info("Tên mình trong trận: %s", self.own_name)
-            else:
-                hp = self.reader.read_hp(image, self.own_name)
-                if hp is not None:
-                    if hp != self.hp:
-                        log.info("Máu: %s", hp)
-                    self.hp = hp
+        elif not st.shop_open:  # shop mở thì che bảng người chơi
+            self._last_hp_read = now
+            hp = self.reader.read_hp(image, self.own_name)
+            if hp is not None:
+                if hp != self.hp:
+                    log.info("Máu: %s", hp)
+                self.hp = hp
         st.hp = self.hp
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
