@@ -283,6 +283,12 @@ class GameReader:
         st.gold = self._value(image, "ocr_regions.gold", lambda t: parse_int(t, 0, 999))
         st.level = self._value(image, "ocr_regions.level", lambda t: parse_int(t, 1, 11))
         st.xp = self._value(image, "ocr_regions.xp", parse_xp)
+        if st.xp and st.xp[1] > 100:
+            # Bài kiểm tra đọc màn hình: 6/36 đọc thành 6/136 (dấu / dính thành số 1). Không cấp nào cần hơn
+            # 100 XP; bỏ chữ số đầu mà ra mốc đã biết thì dùng, không thì bỏ số XP này.
+            tail = str(st.xp[1])[1:]
+            fixed = int(tail) if tail.isdigit() else 0
+            st.xp = (st.xp[0], fixed) if fixed in XP_NEED_TO_LEVEL and st.xp[0] <= fixed else None
         # Số cấp nhỏ, OCR hay đọc nhầm (thấy thật: cấp 7 đọc thành 1). Số XP cần để lên cấp thì
         # rõ hơn và ứng với đúng một cấp, nên ưu tiên suy cấp từ đó.
         if st.xp and st.xp[1] in XP_NEED_TO_LEVEL:

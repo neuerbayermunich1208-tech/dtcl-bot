@@ -92,7 +92,7 @@ class InGameBrain:
     _orb_taps: dict[tuple[int, int], int] = field(default_factory=dict)
     _half_fails: int = 0
     _blocked_hexes: set[tuple[int, int]] = field(default_factory=set)
-    _pending_place: tuple[tuple[int, int], int] | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo)
+    _pending_place: tuple | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo, ô chờ nguồn, tên tướng)
     _last_round: tuple[int, int] | None = None
     _pending_buy: tuple | None = None  # (ô shop, tên, vàng lúc bấm, sổ hàng chờ cũ, số bản cũ)
     _buy_blocked: bool = False
@@ -127,7 +127,6 @@ class InGameBrain:
     _items_blocked_round: tuple[int, int] | None = None
     _bench_items_logged: int = -1
     _item_fail_hex: dict[tuple[int, int], int] = field(default_factory=dict)  # ô -> số lần kéo đồ vào mà không lên
-    _missing_hits: dict[tuple[int, int], int] = field(default_factory=dict)  # ô trong sổ bàn cờ mà không thấy thanh máu
     _pending_pair: tuple | None = None  # (tướng, đồ, ô, mảnh a, mảnh b, số a trước, số b trước)
     _moved: set[str] = field(default_factory=set)  # tướng đã xếp lại vị trí trong vòng này
     _moved_round: tuple[int, int] | None = None
@@ -209,7 +208,6 @@ class InGameBrain:
         self._items_blocked_round = None
         self._item_fail_hex.clear()
         self._bench_items_logged = -1
-        self._missing_hits.clear()
         self._swapped.clear()
         self._swap_sell = None
         self._econ_augments = 0
@@ -295,7 +293,8 @@ class InGameBrain:
         st = self.reader.read(image)
         self._track_round(st)
         if self.last_state is None or st.summary() != self.last_state.summary():
-            log.info("Trạng thái: %s", st.summary())
+            # "sổ bàn": số tướng bot ghi là đã đặt lên bàn (thanh máu hay đếm thiếu khi bị che)
+            log.info("Trạng thái: %s | sổ bàn %d", st.summary(), len(self.board_names))
         self.last_state = st
         # Cuối vòng chuẩn bị game ẩn mọi thanh máu vài giây: đọc ra bàn 0, hàng chờ trống. Đó là chuyển
         # cảnh, không phải bàn trống thật: không xóa sổ tên, không kéo thả gì (trận thử 7: tướng thành "?").
@@ -327,8 +326,6 @@ class InGameBrain:
             self._board_est = max(self._board_est, st.board_units)
         cfg = self._refresh_active(st)
         self._prune_board_names()
-        if screen is Screen.PLANNING and st.enemies == 0 and not transition:
-            self._reconcile_board(st)
         self._check_pending_buy(st)
         if not transition:
             self._check_pending_place(st)
@@ -644,14 +641,20 @@ class InGameBrain:
     def _check_pending_place(self, st: GameState) -> None:
         if self._pending_place is None:
             return
-        hex_, before = self._pending_place
+        hex_, before, slot, name = self._pending_place
         self._pending_place = None
-        if st.board_units <= before:
-            # tướng không lên bàn (ô đã có tướng hoặc kéo trượt): lần sau thử ô khác
-            log.info("Đặt tướng lên ô %s không ăn (bàn vẫn %d tướng)", hex_, st.board_units)  # bảng chấm đếm dòng này
+        # Bài kiểm tra đọc màn hình (trận 11): thanh máu trên bàn hay bị che hoặc chồng nhau nên đếm thiếu 1–2
+        # tướng; chỉ dựa vào "số tướng trên bàn không tăng" thì lần đặt ăn cũng bị coi là hỏng, bot đặt tiếp
+        # tới khi game báo quá số quân (45 lần kéo một trận). Thanh máu ở ô chờ nguồn thì không báo nhầm: còn
+        # thanh máu ở đó nghĩa là tướng chưa đi. Chỉ coi là hỏng khi cả hai cùng nói vậy.
+        still_there = st.enemies == 0 and slot < len(st.bench) and st.bench[slot]
+        if st.board_units <= before and still_there:
+            log.info("Đặt tướng lên ô %s không ăn (bàn vẫn %d tướng, ô chờ %d còn tướng)", hex_, st.board_units, slot + 1)
             self._blocked_hexes.add(hex_)
             self.board_names.pop(hex_, None)
             self._board_est = max(before, st.board_units)
+            if name:
+                self.roster.bench[slot] = name  # tướng vẫn ở hàng chờ: giữ tên, không để thành '?'
 
     def _place(self, st: GameState, executor: Executor) -> str | None:
         level = st.level or 0
@@ -677,7 +680,7 @@ class InGameBrain:
         name = self.roster.bench[slot]
         if name:
             self.board_names[target] = name
-        self._pending_place = (target, st.board_units)
+        self._pending_place = (target, st.board_units, slot, name)
         self._board_est = max(st.board_units, self._board_est) + 1
         self.roster.moved_to_board(slot)
         self._buy_blocked = False  # vừa có chỗ trống thật
@@ -710,28 +713,6 @@ class InGameBrain:
             for h in sorted(hexes, key=lambda h: len(self.given.get(name, [])))[:max(extra, 0)]:
                 del self.board_names[h]
                 self._blocked_hexes.discard(h)
-
-    def _reconcile_board(self, st: GameState) -> None:
-        """Sổ bàn cờ ghi nhiều tướng hơn số thanh máu thấy trên bàn: ô nào trong sổ mà 3 lần liền không có
-        thanh máu nào phía trên thì bỏ khỏi sổ. Trận thử 9: cấp 6, bàn 5 tướng, hàng chờ đầy, 64 vàng mà
-        bot không đưa thêm tướng lên vì sổ còn giữ ô cũ nên tưởng bàn đã đủ."""
-        if not st.board_bars or len(self.board_names) <= st.board_units:
-            self._missing_hits.clear()
-            return
-        try:
-            seen = {h for b in st.board_bars if (h := self._bar_hex(b.center)) is not None}
-        except KeyError:
-            return
-        for hex_ in list(self.board_names):
-            if hex_ in seen:
-                self._missing_hits.pop(hex_, None)
-                continue
-            self._missing_hits[hex_] = self._missing_hits.get(hex_, 0) + 1
-            if self._missing_hits[hex_] >= 3:
-                name = self.board_names.pop(hex_)
-                self._blocked_hexes.discard(hex_)
-                self._missing_hits.pop(hex_, None)
-                log.info("Sổ bàn cờ: ô %s (%s) không thấy tướng, bỏ khỏi sổ", hex_, name)
 
     def _pick_place(self, st: GameState) -> tuple[int, tuple[int, int]] | None:
         """(ô hàng chờ, ô bàn cờ): ưu tiên tướng thuộc bài, đặt đúng vị trí `pos` của bài nếu ô còn trống."""

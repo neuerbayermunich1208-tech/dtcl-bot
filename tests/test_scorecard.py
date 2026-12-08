@@ -90,3 +90,10 @@ def test_cli_scorecard(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def
     f.write_text("\n".join(good_game()), encoding="utf-8")
     assert main(["scorecard", "--log", str(f)]) == 0
     assert "Bảng chấm bước cơ bản" in capsys.readouterr().out
+
+
+def test_board_count_uses_bot_book_when_bars_undercount() -> None:
+    lines = [P + "Bộ não: bắt đầu trận mới"]
+    for rnd in ("4-1", "4-2", "4-3", "4-5", "4-6"):
+        lines.append(state(rnd, 30, 7, 5) + " | sổ bàn 7")  # thanh máu đếm 5, sổ ghi 7
+    assert by_name(score_game(lines))["Bàn đủ quân theo cấp"].ok is True

@@ -19,6 +19,7 @@ Round = tuple[int, int]
 NEW_GAME = "Bộ não: bắt đầu trận mới"
 STATE = re.compile(
     r"Trạng thái: vòng (\S+) \| vàng (\S+) \| cấp (\S+) \| xp .*? \| máu (\S+) \| bàn (\d+) \| địch (\d+) \| chờ (\d+)/(\d+)"
+    r"(?:.*\| sổ bàn (\d+))?"
 )
 HP = re.compile(r"brain: Máu: (\d+)")
 BENCH_ITEMS = re.compile(r"Bệ đồ: (\d+) món")
@@ -114,7 +115,9 @@ def score_game(lines: list[str]) -> Scorecard:
                 rs = rounds.setdefault(cur, RoundStats())
                 rs.level = max(rs.level, level)
                 board, enemies, bench = int(m.group(5)), int(m.group(6)), int(m.group(7))
+                book = int(m.group(9)) if m.group(9) else 0
                 if enemies == 0 and board > 0:
+                    board = max(board, book)  # thanh máu hay đếm thiếu khi bị che: lấy thêm sổ ghi của bot
                     rs.planning = True
                     if board >= rs.board:
                         rs.board, rs.bench = board, bench

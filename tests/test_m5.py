@@ -714,21 +714,19 @@ def test_item_blocked_even_when_round_unreadable_and_bad_hex_dropped() -> None:
     assert (3, 3) not in b.board_names
 
 
-def test_stale_board_names_dropped_so_bot_places_more() -> None:
-    from tftbot.vision.objects import UnitBar
-
+def test_place_failure_needs_bench_slot_still_occupied() -> None:
+    # bài kiểm tra đọc màn hình (trận 11): thanh máu trên bàn đếm thiếu, lần đặt ăn bị coi là hỏng
     b = brain(st(), [])
-    hexes = b.layout.raw("board.hexes")
-    bars = []
-    for h in [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4)]:
-        x, y = b.layout.ratio_to_point(hexes[h[0]][h[1]])
-        bars.append(UnitBar((x, y - 40), 1))
-    for h in [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (3, 6)]:
-        b.board_names[h] = "Zoe"
-    s = st(round=(3, 6), level=6, board_units=5, board_bars=bars, bench=[True] * 9, gold=0)
-    for _ in range(3):
-        b._reconcile_board(s)
-    assert (3, 6) not in b.board_names and len(b.board_names) == 5
+    b.board_names[(0, 3)] = "Zoe"
+    b._pending_place = ((0, 3), 5, 2, "Zoe")
+    b._check_pending_place(st(board_units=5, bench=[False] * 9))  # bàn không tăng nhưng ô chờ đã trống: ăn
+    assert b.board_names[(0, 3)] == "Zoe"
+    b.roster.bench[2] = "?"
+    b._pending_place = ((0, 3), 5, 2, "Zoe")
+    b._check_pending_place(st(board_units=5, bench=[False, False, True] + [False] * 6))  # tướng vẫn ở ô chờ: hỏng
+    assert (0, 3) not in b.board_names and (0, 3) in b._blocked_hexes
+    assert b.roster.bench[2] == "Zoe"  # giữ tên, không thành '?'
+
 
 
 def test_planner_locks_comp_on_lose_streak() -> None:
