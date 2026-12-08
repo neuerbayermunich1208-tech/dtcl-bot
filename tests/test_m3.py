@@ -12,7 +12,13 @@ import pytest
 from tftbot.core.brain import InGameBrain, load_items
 from tftbot.core.executor import DryRunExecutor
 from tftbot.strategy.shop import UNKNOWN, Roster, pick_sell, plan_buys
-from tftbot.utils.config_loader import GameConfig
+from tftbot.utils.config_loader import EconomyConfig, GameConfig as _GameConfig
+
+
+def GameConfig(**kw: object) -> _GameConfig:  # noqa: N802 - M3 test luật mua khi chưa có kinh tế (M4)
+    kw.setdefault("economy", EconomyConfig(enabled=False))
+    return _GameConfig(**kw)  # type: ignore[arg-type]
+
 from tftbot.vision.game_reader import Champion, GameReader, GameState, load_champions
 from tftbot.vision.layout import Rect, load_layout
 from tftbot.vision.objects import CarouselScanner, Found, OrbFinder, non_max_suppression

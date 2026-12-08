@@ -90,6 +90,26 @@ game:
   carousel: true                # vòng đi chợ: chạy tới tướng mang đồ cần nhất
   orb_interval_s: 3.0
   open_shop_interval_s: 4.0
+  # Kinh tế (M4): lên cấp theo mốc vòng, giữ vàng ăn lãi, roll đúng lúc.
+  economy:
+    enabled: true
+    level_plan:                 # từ vòng này trở đi nên đạt cấp này
+      "2-1": 4
+      "2-5": 5
+      "3-2": 6
+      "4-1": 7
+      "4-2": 8
+      "5-5": 9
+    roll_down:                  # ở vòng này roll tới khi còn bấy nhiêu vàng
+      "4-2": 20
+    interest_cap: 50            # giữ tối đa 50 vàng để ăn lãi 5
+    excess_buffer: 4            # dư hơn 50 + 4 vàng thì tiêu phần dư (mua XP, đủ cấp thì roll)
+    max_level: 9
+    late_roll_level: 8          # từ cấp 8 roll phần vàng trên late_keep_gold
+    late_keep_gold: 30
+    xp_keep_gold: 0
+    xp_cost: 4
+    roll_cost: 2
 
 hotkeys:
   pause: F8                     # tạm dừng / chạy tiếp

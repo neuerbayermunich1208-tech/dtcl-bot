@@ -10,6 +10,7 @@ import logging
 from collections import Counter
 from dataclasses import dataclass, field
 
+from tftbot.strategy.economy import keep_gold
 from tftbot.utils.config_loader import GameConfig
 from tftbot.vision.game_reader import Champion, GameState
 
@@ -84,12 +85,15 @@ def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict
 
     - Tướng trong `cfg.wanted` trước, rồi tướng đã có bản (để lên sao), rồi tướng rẻ để lấp
       bàn cờ ở đầu trận.
-    - Luôn giữ lại `cfg.reserve_gold`. Hàng chờ chỉ còn 1 ô thì chỉ mua bản thứ 3 (game tự ghép,
-      không tốn ô).
+    - Giữ vàng theo kinh tế (M4): tướng lấp bàn không được làm tụt mốc lãi; tướng muốn mua và
+      tướng để lên sao được tụt một mốc (10 vàng). Luôn giữ ít nhất `cfg.reserve_gold`.
+    - Hàng chờ chỉ còn 1 ô thì chỉ mua bản thứ 3 (game tự ghép, không tốn ô).
     """
     if state.gold is None or not state.shop_open:
         return []
-    budget = state.gold - cfg.reserve_gold
+    keep = max(cfg.reserve_gold, keep_gold(state, cfg.economy))
+    keep_core = max(cfg.reserve_gold, keep - 10)
+    gold = state.gold
     free = bench_free(state)
     stage = state.round[0] if state.round else 1
     level = state.level or 1
@@ -112,10 +116,10 @@ def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict
 
     ranked = sorted((r, i) for i in range(len(state.shop)) if (r := rank(i)) is not None)
     picks: list[int] = []
-    for (_tier, cost), slot in ranked:
+    for (tier, cost), slot in ranked:
         name = state.shop[slot]
         assert name is not None
-        if cost > budget:
+        if gold - cost < (keep_core if tier < 2 else keep):
             continue
         completes = counts[name] % 3 == 2
         # Luôn chừa 1 ô trống ở hàng chờ: nếu mua cho đầy thì nhịp sau bot lại bán chính tướng
@@ -123,7 +127,7 @@ def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict
         if free <= 1 and not completes:
             continue
         picks.append(slot)
-        budget -= cost
+        gold -= cost
         counts[name] += 1
         units += 0 if completes else 1
         free -= 0 if completes else 1

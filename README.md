@@ -14,8 +14,8 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | --- | --- | --- |
 | M1 | Kết nối ADB, chụp màn hình, tool calibrate | xong |
 | M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
-| M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | đang làm (code xong, chờ chạy thử) |
-| M4 | Kinh tế, lên cấp, roll, ghép sao | chưa |
+| M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | xong |
+| M4 | Kinh tế, lên cấp, roll, ghép sao | đang làm (code xong, chờ chạy thử) |
 | M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | chưa |
 | M6 | Đa instance, GUI | chưa |
 
@@ -156,6 +156,19 @@ Cần chụp thêm để hoàn thiện:
 - Danh sách người chơi bên phải **không che** để đo vùng máu (`ocr_regions.hp`).
 - Biểu tượng 10 đồ thành phần ở vòng đi chợ, cắt bằng calibrate (phím `t`) vào `assets/templates/items/`.
 - Kiểm tra lại tọa độ ô bàn cờ (`board.hexes`) và ô bán (`sell_drop`) bằng `python -m tftbot drag --ratio`.
+
+## M4: kinh tế, lên cấp, roll
+
+Mục `game.economy` trong `config/bot.yaml`. Mỗi nhịp, sau khi mua tướng, bot quyết định tiêu vàng:
+
+1. Dưới cấp mục tiêu của vòng (`level_plan`, mặc định 4 ở 2-1, 5 ở 2-5, 6 ở 3-2, 7 ở 4-1, 8 ở 4-2, 9 ở 5-5) thì mua XP.
+2. Vòng roll (`roll_down`, mặc định 4-2 roll tới còn 20 vàng) thì roll.
+3. Vàng vượt 50 + 4 thì tiêu phần dư: chưa cấp 9 thì mua XP, cấp 9 rồi thì roll.
+4. Từ cấp 8 roll phần vàng trên `late_keep_gold` (30).
+
+Ngoài ra bot giữ vàng theo mốc 10 để ăn lãi. Tướng lấp bàn không được làm tụt mốc lãi; tướng muốn mua
+và tướng để lên sao được tụt một mốc. Bấm mua XP hoặc roll mà vàng không giảm thì bot ngừng loại đó tới
+vòng sau. Ghép sao do game tự làm khi đủ 3 bản; bot ưu tiên mua tướng đã có bản để lên sao.
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 

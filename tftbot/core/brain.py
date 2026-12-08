@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from tftbot.core.executor import Executor
+from tftbot.strategy.economy import decide_spend
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
@@ -78,6 +79,8 @@ class InGameBrain:
     _buy_blocked_round: tuple[int, int] | None = None
     _board_round: tuple[int, int] | None = None
     _board_est: int = 0  # số tướng trên bàn ước tính trong vòng hiện tại
+    _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
+    _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -96,6 +99,8 @@ class InGameBrain:
         self._pending_place = None
         self._pending_buy = None
         self._buy_blocked = False
+        self._pending_spend = None
+        self._spend_blocked.clear()
         self._last_round = None
         self.last_state = None
         log.info("Bộ não: bắt đầu trận mới")
@@ -138,6 +143,7 @@ class InGameBrain:
             self._board_est = max(self._board_est, st.board_units)
         self._check_pending_buy(st)
         self._check_pending_place(st)
+        self._check_pending_spend(st)
         now = self.clock()
         # Có quân địch/quái trên bàn = đang giao tranh (kể cả khi shop mở che mất chữ Combat):
         # không kéo thả tướng, vì game không cho và thanh máu hàng chờ bị ẩn.
@@ -159,6 +165,9 @@ class InGameBrain:
             return self._buy(buys[0], st, executor)
 
         if planning and self.cfg.place_units and (act := self._place(st, executor)):
+            return act
+
+        if (act := self._spend(st, executor)) is not None:
             return act
 
         if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s:
@@ -222,6 +231,35 @@ class InGameBrain:
             self.roster.owned[name] = owned
             self._buy_blocked = True
             self._buy_blocked_round = st.round
+
+    def _spend(self, st: GameState, executor: Executor) -> str | None:
+        """Mua XP hoặc roll theo luật kinh tế (M4)."""
+        kind = decide_spend(st, self.cfg.economy)
+        if kind is None:
+            return None
+        blocked_round = self._spend_blocked.get(kind, ())
+        if blocked_round != () and blocked_round == st.round:
+            return None
+        self._spend_blocked.pop(kind, None)
+        key = "buttons.buy_xp" if kind == "buy_xp" else "buttons.reroll"
+        pt = self._pt(key)
+        if pt is None:
+            return None
+        label = "mua XP" if kind == "buy_xp" else "roll"
+        executor.tap(*pt, f"{label} (vàng {st.gold}, cấp {st.level}, vòng {st.round_text})")
+        assert st.gold is not None
+        self._pending_spend = (kind, st.gold)
+        return kind
+
+    def _check_pending_spend(self, st: GameState) -> None:
+        """Bấm mua XP/roll mà vàng không giảm thì tạm ngừng loại đó tới hết vòng (tránh bấm mãi)."""
+        if self._pending_spend is None:
+            return
+        kind, gold = self._pending_spend
+        self._pending_spend = None
+        if st.gold is not None and st.gold >= gold:
+            log.info("Bấm %s mà vàng không giảm: tạm ngừng tới vòng sau", kind)
+            self._spend_blocked[kind] = st.round
 
     def _bench_has_room(self, st: GameState) -> bool:
         return st.enemies == 0 and bool(st.bench) and not all(st.bench)

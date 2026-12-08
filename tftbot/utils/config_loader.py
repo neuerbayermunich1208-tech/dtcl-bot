@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,6 +81,36 @@ class FlowConfig(_Strict):
     max_escapes: int = Field(4, ge=1)
 
 
+class EconomyConfig(_Strict):
+    """Kinh tế (M4): lên cấp theo mốc vòng, giữ lãi, roll."""
+
+    enabled: bool = True
+    # vòng -> cấp nên đạt từ vòng đó (mốc "lên 8 ở 4-2" phổ biến)
+    level_plan: dict[str, int] = Field(
+        default_factory=lambda: {"2-1": 4, "2-5": 5, "3-2": 6, "4-1": 7, "4-2": 8, "5-5": 9}
+    )
+    # vòng -> roll tới khi còn bấy nhiêu vàng
+    roll_down: dict[str, int] = Field(default_factory=lambda: {"4-2": 20})
+    interest_cap: int = Field(50, ge=0)   # giữ tối đa bấy nhiêu vàng để ăn lãi
+    excess_buffer: int = Field(4, ge=0)   # vàng dư hơn interest_cap + mức này thì mới tiêu
+    max_level: int = Field(9, ge=1, le=10)
+    late_roll_level: int = Field(8, ge=1, le=10)  # từ cấp này roll phần vàng trên late_keep_gold
+    late_keep_gold: int = Field(30, ge=0)
+    xp_keep_gold: int = Field(0, ge=0)    # khi lên cấp theo mốc, giữ lại ít nhất bấy nhiêu vàng
+    xp_cost: int = Field(4, ge=1)
+    roll_cost: int = Field(2, ge=1)
+
+    @field_validator("level_plan", "roll_down")
+    @classmethod
+    def _round_keys(cls, v: dict[str, int]) -> dict[str, int]:
+        import re
+
+        for key in v:
+            if not re.fullmatch(r"[1-9]-[1-7]", key):
+                raise ValueError(f"vòng '{key}' phải có dạng giai đoạn-vòng, ví dụ 4-2")
+        return v
+
+
 class GameConfig(_Strict):
     """Hành động trong trận (M3): mua bán tướng, nhặt đồ, đi chợ."""
 
@@ -99,6 +129,7 @@ class GameConfig(_Strict):
     carousel: bool = True
     orb_interval_s: float = Field(3.0, gt=0)
     open_shop_interval_s: float = Field(4.0, gt=0)
+    economy: EconomyConfig = Field(default_factory=EconomyConfig)
 
 
 class HotkeyConfig(_Strict):
