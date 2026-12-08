@@ -715,3 +715,27 @@ def test_buy_pause_lasts_seconds_not_the_whole_round() -> None:
     b._buy_blocked_at, b._buy_blocked_view = b.tick[0], (20, 9)  # type: ignore[attr-defined]
     assert step(b, dt=1.0) != "buy:Jhin"           # còn trong thời gian tạm ngừng
     assert step(b, dt=2.5) == "buy:Jhin"           # quá 3 giây: mua lại, không chờ sang vòng sau
+
+
+def test_unread_round_keeps_the_last_stage_for_what_to_buy() -> None:
+    """Trận thử 16: vòng đọc ra '?' bị coi là giai đoạn 1, bot mua Annie, Lux giữ đầu trận rồi bán ngay sau đó."""
+    b = brain(st(gold=10, level=6, round=(3, 2), board_units=6), "ahri_alune")
+    known = list(b._refresh_active(st(gold=10, level=6, round=(3, 2), board_units=6)).wanted)
+    b._last_round = (3, 2)
+    b._active_key = None
+    assert list(b._refresh_active(st(gold=10, level=6, round=None, board_units=6)).wanted) == known
+
+
+def test_unit_just_bought_is_not_sold_as_unneeded() -> None:
+    s = st(gold=10, level=4, round=(3, 2), board_units=4, bench=[True] + [False] * 8)
+    s.bench_stars = [1] + [None] * 8
+    b = brain(s, "ahri_alune")
+    b.board_names.update({(0, i): n for i, n in enumerate(["Taric", "Gnar", "Zoe", "Jhin"])})
+    b.roster.bench[0] = "Lucian"
+    b.roster.owned["Lucian"] = 1
+    cfg = b._refresh_active(s)
+    assert "Lucian" not in cfg.wanted
+    b._bought_at["Lucian"] = b.tick[0]  # type: ignore[attr-defined]
+    assert b._sell_unneeded(s, cfg, DryRunExecutor()) is None          # vừa mua: chưa bán
+    b.tick[0] += 31  # type: ignore[attr-defined]
+    assert b._sell_unneeded(s, cfg, DryRunExecutor()) is not None      # để lâu mà không dùng: bán

@@ -43,6 +43,7 @@ HP_STALE_S = 20.0    # quá bấy nhiêu giây chưa đọc được máu thì c
 HP_WAIT_S = 6.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
 MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
 MAX_ORB_TAPS = 4      # bấm một quả cầu quá bấy nhiêu lần trong vòng mà vẫn còn thì bỏ qua (trận thử: >20 lần)
+SELL_AFTER_BUY_S = 30.0  # tướng mua chưa tới bấy nhiêu giây thì "bán tướng không cần" chưa được bán
 BUY_PAUSE_S = 3.0      # mua hụt thì tạm ngừng mua bấy nhiêu giây (hoặc tới khi vàng/hàng chờ đổi)
 ORB_HOLD_S = 10.0     # mỗi vòng chuẩn bị để shop đóng tối đa bấy nhiêu giây cho việc nhặt cầu
 ORB_SWEEP_MAX_S = 8.0  # một lượt nhặt (bấm quả này nối quả kia) dài tối đa bấy nhiêu giây rồi quay lại việc khác
@@ -118,6 +119,7 @@ class InGameBrain:
     _orb_picked: int = 0
     _look_at: float = -1e9
     _look_cleared: tuple[int, int] | None = None  # vòng đã thấy sân không còn cầu sau khi hạ shop
+    _bought_at: dict[str, float] = field(default_factory=dict)  # tên tướng -> lúc mua gần nhất
     next_tick_s: float | None = None  # nhịp kế tiếp nên tới sau bấy nhiêu giây (đang nhặt cầu: nhịp nhanh)
     _orb_round: tuple[int, int] | None = None
     _orb_taps: dict[tuple[int, int], int] = field(default_factory=dict)
@@ -224,7 +226,10 @@ class InGameBrain:
         if self.planner is not None:
             self.planner.update(st.round, self.roster.owned, st.shop, self.streak.streak)
         comp = self.comp
-        stage = st.round[0] if st.round else 1
+        # Vòng đọc không ra (chuyển cảnh) thì dùng vòng gần nhất. Trận thử 16: vòng '?' bị coi là giai đoạn 1, bot mua
+        # Annie, Lux "giữ đầu trận" rồi 1–3 giây sau đọc ra vòng 3 và bán chính hai tướng đó.
+        rnd = st.round or self._last_round
+        stage = rnd[0] if rnd else 1
         level = st.level or self._max_level or 1
         key = (comp.key if comp else None, stage, level)
         if comp is not None:
@@ -318,6 +323,7 @@ class InGameBrain:
         self._orb_hold_until = -1e9
         self._orb_hold_round = None
         self._orb_from = None
+        self._bought_at.clear()
         self._orb_target = None
         self._orb_sweep_start = None
         self._look_cleared = None
@@ -778,7 +784,8 @@ class InGameBrain:
         chờ mà không phải cặp sắp lên 2 sao. Trận thử 14: bot mua tướng rồi để mãi ở hàng chờ, vừa chật chỗ vừa
         mất vàng lãi. Tướng chưa rõ tên, tướng 2 sao và tướng của bài thì giữ."""
         level = st.level or 0
-        stage = st.round[0] if st.round else 1
+        rnd = st.round or self._last_round
+        stage = rnd[0] if rnd else 1
         if not st.bench or not st.bench_stars:
             return None
         crowded = sum(1 for b in st.bench if b) > self.cfg.bench_cap
@@ -795,6 +802,8 @@ class InGameBrain:
                 continue
             if self.roster.owned[name] % 3 == 2 and stage < 5:
                 continue  # còn 1 bản nữa là lên 2 sao: giữ tới hết giai đoạn 4
+            if self.clock() - self._bought_at.get(name, -1e9) < SELL_AFTER_BUY_S:
+                continue  # vừa mua: không bán ngay (mua rồi bán quay vòng là mất vàng)
             return self._sell(i, executor, "tướng dự bị ngoài bài, bàn đã đủ quân: bán lấy vàng và chỗ trống")
         return None
 
@@ -903,6 +912,7 @@ class InGameBrain:
             pt = self.layout.ratio_to_point(self.layout.raw("shop.buy")[slot])
             executor.tap(*pt, f"mua {name} (ô {slot + 1}, còn {gold} vàng)", quick=k < len(slots) - 1)
             explain.info("[%s] Mua %s: %s", st.round_text, name, self._buy_reason(name, st))
+            self._bought_at[name] = self.clock()
             self.roster.bought(name, st.bench)
             if gold is not None and name in self.champions:
                 gold -= self.champions[name].cost
@@ -1719,7 +1729,9 @@ class InGameBrain:
             low_hp = self.hp is not None and self.hp <= self.cfg.economy.low_hp
             if not (n_items >= self.cfg.items_hold_max or stage >= 4 or low_hp):
                 return None
-            fb = plan_fallback(bench, self.comp, self.recipes, self.board_names, self.given, self._line)
+            # Tướng chưa rõ tên ('?') không nhận đồ tạm: có thể là tướng lấp sắp bị bán (Codex rà trận 16: Warmog cho ?@0,2).
+            known = {h: n for h, n in self.board_names.items() if n and n != "?"}
+            fb = plan_fallback(bench, self.comp, self.recipes, known, self.given, self._line)
             if fb is None:
                 return self._give_unknown(st, bench, executor)
             hex_, item, first, second = fb
