@@ -797,3 +797,51 @@ def test_name_learned_only_when_shop_closed() -> None:
     s2 = st(round=(2, 2), shop_open=False, enemies=0)
     b._update_hp(s2, BLANK, 200.0)
     assert b.own_name == "Me"
+
+
+# ---- thao tác cơ bản: tướng đúng bài thay tướng lấp trên bàn, rồi bán tướng lấp -----------------
+
+def _full_board_with_filler(bench_star: int = 1):
+    from tftbot.vision.objects import UnitBar
+
+    s = st(round=(3, 2), level=2, board_units=2, gold=0, bench=[True] + [False] * 8,
+           bench_stars=[bench_star] + [None] * 8,
+           board_bars=[UnitBar((382, 502), 1), UnitBar((482, 503), 1)])
+    b = brain(s, [carry_comp()])
+    b.roster.bench[0] = "Jinx"
+    b.roster.owned.update({"Jinx": 1, "Vi": 1, "Zoe": 1})
+    b.board_names[(3, 0)] = "Vi"
+    b.board_names[(3, 1)] = "Zoe"  # tướng lấp ngoài bài
+    b._moved, b._moved_round = {"Vi", "Jinx"}, (3, 2)
+    return s, b
+
+
+def test_comp_unit_replaces_one_star_filler_then_filler_is_sold() -> None:
+    s, b = _full_board_with_filler()
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "swap:0->3,1"
+    assert b.board_names[(3, 1)] == "Jinx" and b.roster.bench[0] == "Zoe"
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "sell:0"  # tướng lấp vừa bị thay: bán luôn
+    assert b.roster.bench[0] is None and b.roster.owned["Zoe"] == 0
+
+
+def test_comp_unit_does_not_replace_comp_unit_or_item_holder() -> None:
+    s, b = _full_board_with_filler()
+    b.board_names[(3, 1)] = "Vi"  # cả hai ô đều là tướng của bài
+    b.roster.owned["Vi"] = 2
+    assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("swap")
+    s, b = _full_board_with_filler()
+    b.given["Zoe"] = ["Bramble Vest"]  # tướng lấp đang cầm đồ: giữ
+    assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("swap")
+
+
+def test_failed_two_star_swap_is_not_sold() -> None:
+    from tftbot.vision.objects import UnitBar
+
+    s, b = _full_board_with_filler(bench_star=2)
+    s.board_bars[0] = UnitBar((382, 502), 2)  # Vi đã 2 sao: không phải ô để thay
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "swap:0->3,1"
+    # nhịp sau ô chờ vẫn hiện 2 sao: cú đổi chỗ trượt -> không bán, trả sổ như cũ
+    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("sell")
+    assert b.roster.bench[0] == "Jinx" and b.board_names[(3, 1)] == "Zoe"

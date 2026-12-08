@@ -178,6 +178,23 @@ def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
         print(f"{name}: {det.screen.value} ({det.score:.2f}) | {scores}")
 
 
+def cmd_scorecard(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In bảng chấm các bước cơ bản của một trận, đọc từ file log."""
+    from pathlib import Path
+
+    from tftbot.tools.scorecard import latest_log, score_file
+    from tftbot.utils.config_loader import resolve_path
+
+    path = Path(args.log) if args.log else latest_log(resolve_path(cfg.logging.dir))
+    if path is None or not path.exists():
+        raise CommandError("Không tìm thấy file log nào có trận đấu")
+    card = score_file(path, args.game)
+    if card is None:
+        raise CommandError(f"{path}: không có trận thứ {args.game}")
+    print(f"{path}")
+    print(card.render())
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tạo bộ phân tích tham số dòng lệnh."""
     p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer/MuMu")
@@ -235,6 +252,11 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("--image", nargs="*", help="Một hoặc nhiều ảnh; bỏ trống thì chụp từ thiết bị")
     rd.set_defaults(func=cmd_read)
 
+    sc = sub.add_parser("scorecard", help="Bảng chấm các bước cơ bản của một trận (đọc từ log)")
+    sc.add_argument("--log", default=None, help="File log chính; bỏ trống thì lấy file mới nhất có trận đấu")
+    sc.add_argument("--game", type=int, default=-1, help="Trận thứ mấy trong file (1 = đầu, -1 = cuối)")
+    sc.set_defaults(func=cmd_scorecard)
+
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)
     return p
@@ -258,7 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_bot_config(args.config)
-        setup_logging(cfg.logging.level, cfg.logging.dir)
+        if args.command != "scorecard":  # bảng chấm chỉ đọc log, không tạo file log mới
+            setup_logging(cfg.logging.level, cfg.logging.dir)
         args.func(cfg, args)
     except (ConfigError, CommandError) as exc:
         log.error("%s", exc)

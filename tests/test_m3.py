@@ -89,8 +89,10 @@ def test_buys_wanted_then_pairs_then_fillers() -> None:
     cfg = GameConfig(wanted=["Syndra"], fill_max_cost=2)
     roster = Roster()
     roster.owned["Zoe"] = 1
-    st = state(gold=10, shop=["Jax", "Zoe", "Syndra", "Ekko", None])
+    st = state(gold=10, board_units=1, shop=["Jax", "Zoe", "Syndra", "Ekko", None])
     assert plan_buys(st, roster, cfg, CHAMPS) == [2, 1, 0]  # Syndra (muốn) > Zoe (đã có) > Jax (lấp bàn)
+    st = state(gold=10, board_units=3, shop=["Jax", "Zoe", "Syndra", "Ekko", None])
+    assert plan_buys(st, roster, cfg, CHAMPS) == [2, 1]  # hai tướng trên đã đủ quân: thôi không mua tướng lấp
 
 
 def test_buys_respect_gold_and_reserve() -> None:

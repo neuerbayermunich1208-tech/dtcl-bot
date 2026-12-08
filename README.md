@@ -239,6 +239,25 @@ vàng là 3 sao (3 sao chưa thấy trong trận thử). Khi bàn đã đủ ng�
 đè lên tướng 1 sao yếu nhất trên bàn để hai tướng đổi chỗ: ưu tiên thay tướng ngoài bài. Bot không thay tướng
 chính của bài bằng tướng ngoài bài, và không thay tướng đang cầm đồ.
 
+## Bảng chấm bước cơ bản sau mỗi trận
+
+Bot chơi theo luật viết sẵn, không tự học qua từng trận. Muốn biết nó đã chắc các thao tác cơ bản chưa thì
+chấm từ log, không đoán:
+
+```
+python -m tftbot scorecard            # trận cuối trong file log mới nhất
+python -m tftbot scorecard --game 2   # trận thứ 2 trong file
+```
+
+Bảng chấm các mục: đọc được máu, bàn đủ quân theo cấp, không kéo tướng lặp lại, lên cấp đúng mốc, có roll,
+roll/XP không bị chặn nhầm, tiêu hết vàng trước khi bị loại, không bán tướng chưa rõ tên, ghép đồ, đồ không nằm
+phí trên bệ, chọn lõi có căn cứ, biết chuỗi thắng/thua. Quy ước làm việc: bảng chưa đạt hết trong 2 trận liền
+thì chỉ sửa thao tác cơ bản, chưa thêm chiến thuật mới.
+
+Thao tác giữ máu cơ bản (trong `strategy/shop.py` và `InGameBrain._upgrade`): bàn thiếu quân thì mua tướng lấp
+ở mọi giai đoạn (cấp càng cao được mua tướng càng đắt, được tụt một mốc lãi); tìm được tướng đúng bài thì kéo
+lên thay tướng lấp cùng số sao trên bàn, rồi bán tướng lấp 1 sao vừa bị thay.
+
 ## Ảnh màn hình cần chuẩn bị cho M2
 
 Chụp bằng `python -m tftbot screenshot` hoặc phím `o` trong calibrate, ở 1280x720:

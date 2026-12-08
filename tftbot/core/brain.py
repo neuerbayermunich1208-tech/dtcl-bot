@@ -125,6 +125,7 @@ class InGameBrain:
     _item_half: tuple[str, str, tuple[int, int], str] | None = None  # (tướng, đồ, ô, mảnh còn thiếu)
     _pending_item: tuple[str, int, bool] | None = None  # (mảnh vừa kéo, số mảnh đó lúc kéo, là mảnh thứ 2)
     _items_blocked_round: tuple[int, int] | None = None
+    _bench_items_logged: int = -1
     _item_fail_hex: dict[tuple[int, int], int] = field(default_factory=dict)  # ô -> số lần kéo đồ vào mà không lên
     _missing_hits: dict[tuple[int, int], int] = field(default_factory=dict)  # ô trong sổ bàn cờ mà không thấy thanh máu
     _pending_pair: tuple | None = None  # (tướng, đồ, ô, mảnh a, mảnh b, số a trước, số b trước)
@@ -142,6 +143,7 @@ class InGameBrain:
     _econ_augments: int = 0  # số lõi cho vàng đã lấy trong trận  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
     _swap_round: tuple[int, int] | None = None
+    _swap_sell: tuple | None = None  # (ô chờ, tướng lấp vừa bị thay, tướng lên, sao tướng lên, ô bàn, vòng)
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -206,8 +208,10 @@ class InGameBrain:
         self._pending_item = None
         self._items_blocked_round = None
         self._item_fail_hex.clear()
+        self._bench_items_logged = -1
         self._missing_hits.clear()
         self._swapped.clear()
+        self._swap_sell = None
         self._econ_augments = 0
         self._active_key = None
         self.active = self.cfg
@@ -369,12 +373,18 @@ class InGameBrain:
                 return "pickup_orb"
             self._last_orb_pt = None
 
+        if planning and self._swap_sell is not None and (act := self._sell_swapped(st, cfg, executor)):
+            return act
+
         if planning and self.cfg.sell_when_full and st.bench and all(st.bench):
             slot = pick_sell(self.roster, cfg, self.champions, st.bench_stars)
             if slot is not None and (act := self._sell(slot, executor)):
                 return act
 
-        buys = plan_buys(st, self.roster, cfg, self.champions, self.roll_done) if not self._buy_blocked else []
+        buys = (
+            plan_buys(st, self.roster, cfg, self.champions, self.roll_done, set(self.board_names.values()))
+            if not self._buy_blocked else []
+        )
         if buys:
             return self._buy(buys[0], st, executor)
 
@@ -596,7 +606,27 @@ class InGameBrain:
     def _bench_has_room(self, st: GameState) -> bool:
         return st.enemies == 0 and bool(st.bench) and not all(st.bench)
 
-    def _sell(self, slot: int, executor: Executor) -> str | None:
+    def _sell_swapped(self, st: GameState, cfg: GameConfig, executor: Executor) -> str | None:
+        """Bán tướng lấp 1 sao vừa bị tướng tốt hơn thay xuống hàng chờ (lấy lại vàng và chỗ trống).
+
+        Kiểm tra trước khi bán: ô đó phải có tướng; nếu tướng đưa lên là 2 sao mà ô vẫn hiện 2 sao thì cú
+        đổi chỗ đã trượt, khi đó trả sổ ghi về như cũ và không bán (kẻo bán nhầm tướng tốt)."""
+        assert self._swap_sell is not None
+        slot, out_name, incoming, inc_star, hex_, rnd = self._swap_sell
+        self._swap_sell = None
+        if rnd != st.round or self.roster.bench[slot] != out_name or slot >= len(st.bench) or not st.bench[slot]:
+            return None
+        star = st.bench_stars[slot] if slot < len(st.bench_stars) else None
+        if inc_star >= 2 and (star or 0) >= 2:
+            log.info("Đổi %s lên bàn không ăn (ô chờ %d vẫn 2 sao): không bán", incoming, slot + 1)
+            self.roster.bench[slot] = incoming
+            self.board_names[hex_] = out_name
+            return None
+        if out_name in cfg.wanted or (star or 1) >= 2:
+            return None
+        return self._sell(slot, executor, f"tướng lấp vừa được {incoming} thay trên bàn")
+
+    def _sell(self, slot: int, executor: Executor, why: str | None = None) -> str | None:
         drop = self._pt("sell_drop")
         if drop is None:
             return None
@@ -604,8 +634,8 @@ class InGameBrain:
         executor.drag(*src, *drop, f"bán {self.roster.bench[slot]} (ô chờ {slot + 1})")
         comp = self.comp
         explain.info(
-            "Bán %s: hàng chờ đầy, tướng này %s", self.roster.bench[slot],
-            f"không thuộc bài {comp.name}" if comp else "ít bản nhất",
+            "Bán %s: %s", self.roster.bench[slot],
+            why or ("hàng chờ đầy, tướng này " + (f"không thuộc bài {comp.name}" if comp else "ít bản nhất")),
         )
         self.roster.sold(slot)
         self._buy_blocked = False  # vừa có chỗ trống thật
@@ -618,6 +648,7 @@ class InGameBrain:
         self._pending_place = None
         if st.board_units <= before:
             # tướng không lên bàn (ô đã có tướng hoặc kéo trượt): lần sau thử ô khác
+            log.info("Đặt tướng lên ô %s không ăn (bàn vẫn %d tướng)", hex_, st.board_units)  # bảng chấm đếm dòng này
             self._blocked_hexes.add(hex_)
             self.board_names.pop(hex_, None)
             self._board_est = max(before, st.board_units)
@@ -782,7 +813,12 @@ class InGameBrain:
         return best[1] if best else None
 
     def _upgrade(self, st: GameState, executor: Executor) -> str | None:
-        """Bàn đã đủ người mà hàng chờ có tướng 2 sao: đổi chỗ với tướng 1 sao yếu nhất trên bàn."""
+        """Bàn đã đủ người: đưa tướng tốt hơn ở hàng chờ lên thay tướng yếu nhất trên bàn (game tự đổi chỗ).
+
+        - Tướng 2 sao thay tướng 1 sao.
+        - Tướng thuộc bài (chưa có trên bàn) thay tướng lấp ngoài bài có cùng số sao hoặc ít sao hơn. Đây là
+          bước "tìm được tướng đúng bài thì thay vào": trước đây tướng của bài nằm mãi ở hàng chờ.
+        Tướng lấp 1 sao bị thay xuống sẽ được bán ở nhịp sau (`_sell_swapped`)."""
         level = st.level or 0
         if not st.bench_stars or not st.board_bars or max(st.board_units, self._board_est) < level:
             return None
@@ -791,40 +827,58 @@ class InGameBrain:
         comp = self.comp
         core = set(comp.core) if comp else set()
         in_comp = set(comp.units) if comp else set()
-        cands = [i for i, n in enumerate(st.bench_stars) if n and n >= 2 and self.roster.bench[i] is not None]
-        if not cands:
-            return None
-        # tướng của bài trước
+        on_board = set(self.board_names.values())
+        cands = []
+        for i, n in enumerate(st.bench_stars):
+            name = self.roster.bench[i] if i < len(self.roster.bench) else None
+            if not n or name is None:
+                continue
+            if n >= 2 or (name in in_comp and name not in on_board):
+                cands.append(i)
+        # tướng của bài trước, nhiều sao trước
         cands.sort(key=lambda i: (self.roster.bench[i] not in in_comp, -(st.bench_stars[i] or 0)))
-        slot = cands[0]
-        incoming = self.roster.bench[slot]
-        targets = []
-        for bar in st.board_bars:
-            if bar.stars != 1:
+        for slot in cands:
+            incoming = self.roster.bench[slot]
+            inc_star = st.bench_stars[slot] or 1
+            targets = []
+            for bar in st.board_bars:
+                if not bar.stars or bar.stars > inc_star:
+                    continue
+                hex_ = self._bar_hex(bar.center)
+                if hex_ is None or hex_ in self._swapped:
+                    continue
+                name = self.board_names.get(hex_)
+                if bar.stars == inc_star:
+                    # cùng số sao: chỉ thay tướng ngoài bài bằng tướng của bài
+                    if incoming not in in_comp or name in in_comp:
+                        continue
+                elif name in core and incoming not in in_comp:
+                    continue  # không thay tướng chính của bài bằng tướng ngoài bài
+                if self.given.get(name or "", []) or self.given.get(unit_key(name, hex_), []):
+                    continue  # tướng đang cầm đồ hoàn chỉnh: giữ lại
+                unknown = name is None or name == "?"
+                cost = self.champions[name].cost if name in self.champions else 0
+                targets.append(((name in in_comp, name in core, bar.stars, unknown, cost), hex_, name))
+            if not targets:
                 continue
-            hex_ = self._bar_hex(bar.center)
-            if hex_ is None or hex_ in self._swapped:
-                continue
-            name = self.board_names.get(hex_)
-            if name in core and incoming not in in_comp:
-                continue  # không thay tướng chính của bài bằng tướng ngoài bài
-            if self.given.get(name or "", []):
-                continue  # tướng đang cầm đồ hoàn chỉnh: giữ lại
-            targets.append(((name in in_comp, name in core), hex_, name))
-        if not targets:
-            return None
-        targets.sort(key=lambda t: t[0])
-        _, hex_, out_name = targets[0]
-        src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
-        dst = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
-        executor.drag(*src, *dst, f"đổi {incoming} 2 sao lên bàn thay {out_name or 'tướng 1 sao'}")
-        explain.info(
-            "[%s] Đưa %s 2 sao lên bàn, cho %s 1 sao xuống hàng chờ", st.round_text, incoming, out_name or "tướng chưa rõ"
-        )
-        self._swapped.add(hex_)
-        self.board_names[hex_] = incoming or "?"
-        self.roster.bench[slot] = out_name or "?"
-        return f"swap:{slot}->{hex_[0]},{hex_[1]}"
+            targets.sort(key=lambda t: t[0])
+            _, hex_, out_name = targets[0]
+            src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
+            dst = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+            label = f"{incoming} {inc_star} sao" if inc_star >= 2 else f"{incoming} (tướng của bài)"
+            executor.drag(*src, *dst, f"đổi {label} lên bàn thay {out_name or 'tướng chưa rõ'}")
+            explain.info(
+                "[%s] Đưa %s lên bàn thay %s (%s), cho %s xuống hàng chờ", st.round_text, label,
+                out_name or "tướng chưa rõ",
+                "nhiều sao hơn" if inc_star >= 2 else "tướng đúng bài thay tướng lấp", out_name or "tướng chưa rõ",
+            )
+            self._swapped.add(hex_)
+            self.board_names[hex_] = incoming or "?"
+            self.roster.bench[slot] = out_name or "?"
+            if out_name and out_name != "?":
+                self._swap_sell = (slot, out_name, incoming, inc_star, hex_, st.round)
+            return f"swap:{slot}->{hex_[0]},{hex_[1]}"
+        return None
 
     def _items(self, st: GameState, image: np.ndarray, executor: Executor) -> str | None:
         """Ghép đồ cho tướng của bài: kéo lần lượt 2 mảnh lên cùng một tướng, kiểm tra mảnh đã rời bệ."""
@@ -833,6 +887,10 @@ class InGameBrain:
         if self.item_bench is None or (cur_round and cur_round == self._items_blocked_round):
             return None
         bench = self.item_bench.read(image)
+        n_bench = sum(1 for x in bench if x)
+        if n_bench != self._bench_items_logged:
+            self._bench_items_logged = n_bench
+            log.info("Bệ đồ: %d món (%d chưa rõ)", n_bench, bench.count("?"))  # bảng chấm đọc dòng này
         if not bench:
             return None
         if self._pending_item is not None:
@@ -879,7 +937,11 @@ class InGameBrain:
             elif left_a > 0 or left_b > 0:
                 self._item_half = (unit, item, hex_, b if left_a > 0 else a)  # còn thiếu 1 mảnh: kéo nốt
             else:
-                log.info("Ghép đồ: mảnh không rời bệ, thôi ghép tới vòng sau")
+                log.info(
+                    "Ghép đồ: mảnh không rời bệ, thôi ghép tới vòng sau (%s cho %s ở ô %s, điểm thả %s; sổ bàn cờ %s)",
+                    item, unit, hex_, self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]]),
+                    dict(self.board_names),
+                )
                 self._items_blocked_round = cur_round
                 # Trận thử 9: ghép Red Buff cho Viego hỏng hơn 10 lần, có lẽ sổ ghi sai ô của Viego.
                 # Kéo hỏng 2 lần vào cùng một ô thì bỏ ô đó khỏi sổ bàn cờ (không ghép đồ vào đó nữa).

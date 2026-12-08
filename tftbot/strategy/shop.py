@@ -104,8 +104,14 @@ def plan_buys(
     cfg: GameConfig,
     champions: dict[str, Champion],
     roll_done: Collection[str] = (),
+    on_board: Collection[str] = (),
 ) -> list[int]:
     """Chọn các ô shop nên mua, theo thứ tự ưu tiên.
+
+    Giữ máu là việc cơ bản nhất: bàn phải luôn đủ quân theo cấp. Thiếu quân (bàn + hàng chờ < cấp) thì mua
+    tướng lấp ở mọi giai đoạn, cấp càng cao càng được mua tướng đắt hơn (`fill_cost_cap`), và được tụt
+    một mốc lãi. Tướng lấp đang đứng trên bàn (`on_board`) còn thiếu đúng 1 bản để lên 2 sao thì cũng mua.
+    Khi tìm được tướng đúng bài, bộ não đổi tướng đó lên bàn và bán tướng lấp (xem `InGameBrain._upgrade`).
 
     - Tướng trong `cfg.wanted` trước, rồi tướng đã có bản (để lên sao), rồi tướng rẻ để lấp
       bàn cờ ở đầu trận.
@@ -134,16 +140,24 @@ def plan_buys(
             return (0, cost)
         if cfg.buy_pairs and counts[name] > 0 and (not wanted or stage <= cfg.pairs_any_until_stage):
             return (1, cost)
+        if cfg.buy_pairs and name in on_board and counts[name] % 3 == 2:
+            return (1, cost)  # tướng lấp trên bàn thiếu 1 bản là lên 2 sao: mua để giữ máu
         if cfg.fill_board and stage <= cfg.fill_until_stage and units < level + 1 and cost <= cfg.fill_max_cost:
             return (2, cost)
+        if cfg.fill_board and units < level and cost <= fill_cost_cap(level, cfg.fill_max_cost):
+            return (2, -cost)  # bàn thiếu quân: lấy tướng mạnh nhất mua nổi
         return None
 
     ranked = sorted((r, i) for i in range(len(state.shop)) if (r := rank(i)) is not None)
     picks: list[int] = []
-    for (tier, cost), slot in ranked:
+    for (tier, _), slot in ranked:
         name = state.shop[slot]
         assert name is not None
-        if gold - cost < (keep_core if tier < 2 else keep):
+        cost = champions[name].cost if name in champions else 99
+        if tier == 2 and units >= level + (1 if stage <= cfg.fill_until_stage else 0):
+            continue  # các lần mua phía trước đã lấp đủ bàn
+        # thiếu quân trên bàn thì tướng lấp cũng được tụt một mốc lãi: mất máu đắt hơn mất 1 vàng lãi
+        if gold - cost < (keep_core if tier < 2 or units < level else keep):
             continue
         completes = counts[name] % 3 == 2
         # Luôn chừa 1 ô trống ở hàng chờ: nếu mua cho đầy thì nhịp sau bot lại bán chính tướng
@@ -156,6 +170,11 @@ def plan_buys(
         units += 0 if completes else 1
         free -= 0 if completes else 1
     return picks
+
+
+def fill_cost_cap(level: int, base: int = 2) -> int:
+    """Giá cao nhất của tướng lấp bàn theo cấp: cấp <= 4 tới `base` vàng (2), cấp 5–6 thêm 1, từ cấp 7 thêm 2."""
+    return base + (0 if level <= 4 else 1 if level <= 6 else 2)
 
 
 def pick_sell(

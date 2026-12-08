@@ -87,13 +87,39 @@ def test_no_decision_without_gold_or_when_disabled() -> None:
 def test_buys_keep_interest_but_core_units_may_dip_one_step() -> None:
     cfg = GameConfig(wanted=["Syndra"])
     roster = Roster()
-    # 31 vàng: giữ 30. Tướng lấp bàn (Zoe 1 vàng) được mua vì còn 30; tướng muốn (Syndra 3) tụt về 28 >= 20.
-    plan = plan_buys(st(gold=31, round=(2, 3), level=4, board_units=2, shop=["Zoe", "Syndra", None, None, None]),
+    # 31 vàng: giữ 30. Mua Syndra xong là đủ quân: tướng muốn (Syndra 3) được tụt về 28 >= 20, tướng lấp (Zoe) thì không.
+    plan = plan_buys(st(gold=31, round=(2, 3), level=4, board_units=3, shop=["Zoe", "Syndra", None, None, None]),
                      roster, cfg, CHAMPS)
     assert plan == [1]
-    plan = plan_buys(st(gold=34, round=(2, 3), level=4, board_units=2, shop=["Zoe", "Syndra", None, None, None]),
+    plan = plan_buys(st(gold=34, round=(2, 3), level=4, board_units=3, shop=["Zoe", "Syndra", None, None, None]),
                      roster, cfg, CHAMPS)
     assert plan == [1, 0]
+    # Bàn thiếu quân (2 tướng ở cấp 4): tướng lấp cũng được tụt một mốc lãi, giữ máu quan trọng hơn 1 vàng lãi.
+    plan = plan_buys(st(gold=31, round=(2, 3), level=4, board_units=2, shop=["Zoe", "Syndra", None, None, None]),
+                     roster, cfg, CHAMPS)
+    assert plan == [1, 0]
+
+
+def test_fills_short_board_at_any_stage_with_stronger_units() -> None:
+    cfg = GameConfig(wanted=["Nobody"])
+    shop = ["Zoe", "Jax", "Syndra", None, None]  # 1, 2, 3 vàng
+    # giai đoạn 4, cấp 6, bàn 4 + chờ 0: thiếu quân -> mua tướng mạnh nhất trong mức giá (<= 3 vàng) trước
+    plan = plan_buys(st(gold=40, round=(4, 2), level=6, board_units=4, shop=shop), Roster(), cfg, CHAMPS)
+    assert plan == [2, 1]  # đủ 6 quân thì thôi
+    # đủ quân rồi thì không mua tướng lấp nữa
+    assert plan_buys(st(gold=40, round=(4, 2), level=6, board_units=6, shop=shop), Roster(), cfg, CHAMPS) == []
+    # cấp 4: chỉ lấp bằng tướng <= 2 vàng
+    plan = plan_buys(st(gold=40, round=(4, 2), level=4, board_units=2, shop=shop), Roster(), cfg, CHAMPS)
+    assert plan == [1, 0]
+
+
+def test_buys_last_copy_for_two_star_filler_on_board() -> None:
+    cfg = GameConfig(wanted=["Nobody"])
+    roster = Roster()
+    roster.owned["Jax"] = 2
+    s = st(gold=30, round=(4, 2), level=6, board_units=6, shop=["Jax", "Zoe", None, None, None])
+    assert plan_buys(s, roster, cfg, CHAMPS) == []
+    assert plan_buys(s, roster, cfg, CHAMPS, on_board={"Jax"}) == [0]
 
 
 def test_bad_round_key_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
