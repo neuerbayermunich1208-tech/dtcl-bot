@@ -285,7 +285,7 @@ def augment_decision(
     comp: Comp | None,
     generic: Iterable[str],
     rerolled: set[int],
-    good_generic: int = 8,
+    good_generic: int = 20,
     econ_taken: int = 0,
 ) -> tuple[str, int, str]:
     """Chọn lõi, hoặc quay lại một thẻ chưa hợp: trả về ("pick" | "reroll", vị trí thẻ, lý do).

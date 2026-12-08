@@ -530,7 +530,7 @@ def test_merged_units_free_board_slots() -> None:
 def test_augment_rerolls_bad_card_once_then_picks() -> None:
     from tftbot.strategy.comps import augment_decision
 
-    generic = ["Heroic Grab Bag", "Latent Forge"] + [f"g{i}" for i in range(10)] + ["U.R.F"]
+    generic = ["Heroic Grab Bag", "Latent Forge"] + [f"g{i}" for i in range(22)] + ["U.R.F"]
     c = comp("a", Jinx=True)
     assert augment_decision(["U.R.F", "Jinx Heart", "x"], c, generic, set())[:2] == ("pick", 1)
     kind, idx, _ = augment_decision(["Heroic Grab Bag", "U.R.F", "zzz"], c, generic, set())
