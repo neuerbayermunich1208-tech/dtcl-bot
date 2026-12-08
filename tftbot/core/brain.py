@@ -116,6 +116,11 @@ class InGameBrain:
     def __call__(self, screen: Screen, image: np.ndarray, executor: Executor, layout: Layout) -> str:
         if screen is Screen.AUGMENT:
             return self._augment(executor)
+        if screen is Screen.ITEM_PICK:
+            if (pt := self._pt("buttons.item_pick_middle")) is None:
+                return "wait"
+            executor.tap(*pt, "chọn món đồ giữa", think=True)
+            return "tap:buttons.item_pick_middle"
         if not self.cfg.enabled:
             return "wait"
         if screen is Screen.CAROUSEL:

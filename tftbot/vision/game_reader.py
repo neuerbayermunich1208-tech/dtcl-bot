@@ -165,12 +165,21 @@ class GameReader:
         s = self.layout.scale
         h = image.shape[0]
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-        # Thanh dưới tên linh thú lúc xanh dương nhạt, lúc vàng (thấy cả hai trên máy thật).
-        mask = cv2.inRange(hsv, (100, 110, 160), (112, 200, 255)) | cv2.inRange(hsv, (20, 150, 160), (30, 215, 255))
+        # Thanh dưới tên linh thú đổi màu trong trận (thấy xanh dương nhạt, vàng, tím trên máy thật),
+        # nên nhận mọi màu đậm trừ xanh lá và đỏ (màu thanh máu tướng). Thanh mana xanh của tướng
+        # cũng lọt qua nhưng phía trên nó không có chữ, nên bước OCR loại đi.
+        sat = cv2.inRange(hsv, (0, 110, 150), (180, 230, 255))
+        not_unit = cv2.bitwise_not(cv2.inRange(hsv, (40, 0, 0), (80, 255, 255)) | cv2.inRange(hsv, (0, 0, 0), (10, 255, 255))
+                                   | cv2.inRange(hsv, (170, 0, 0), (180, 255, 255)))
+        mask = sat & not_unit
         n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         for i in range(1, n):
             x, y, w, bh, area = stats[i]
-            if not (30 * s <= w <= 120 * s and 3 * s <= bh <= 10 * s and area >= 0.7 * w * bh and y > 0.28 * h):
+            # Thanh linh thú cao ~8 px (thanh mana tướng chỉ 3–4 px) và có ô số cấp tối màu ngay bên trái.
+            if not (30 * s <= w <= 120 * s and 6 * s <= bh <= 10 * s and area >= 0.7 * w * bh and y > 0.28 * h):
+                continue
+            box = image[y : y + bh, max(int(x - 14 * s), 0) : max(int(x - 3 * s), 0)]
+            if box.size == 0 or float(box.mean()) > 90:
                 continue
             if x > 0.55 * image.shape[1]:
                 continue  # linh thú đối thủ (khi đánh sân khách) đứng bên phải
@@ -180,7 +189,7 @@ class GameReader:
                 continue
             for t in self.ocr.read(prepare_crop(crop)):
                 name = t.text.strip()
-                if t.score >= 0.9 and len(re.sub(r"\W", "", name)) >= 3:
+                if t.score >= 0.9 and len(re.sub(r"\W", "", name)) >= 3 and re.search(r"[^\W\d_]", name):
                     return name
         return None
 
