@@ -36,7 +36,8 @@ explain = logging.getLogger("tftbot.explain")  # nhật ký giải thích: vì s
 HP_INTERVAL_S = 8.0  # đọc máu mỗi bấy nhiêu giây
 HP_STALE_S = 20.0    # quá bấy nhiêu giây chưa đọc được máu thì chưa mở shop lại (shop che bảng máu)
 HP_WAIT_S = 5.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
-HP_BLIND_ROUNDS = 3  # từ giai đoạn 4, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
+MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
+HP_BLIND_ROUNDS = 3  # từ giai đoạn 3, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
 
 PLACE_ORDER: list[tuple[int, int]] = [
     (r, c) for r in (1, 2, 0, 3) for c in (3, 2, 4, 1, 5, 0, 6)
@@ -117,6 +118,8 @@ class InGameBrain:
     _moved_round: tuple[int, int] | None = None
     _unknown_target: str | None = None
     _reclaim_round: tuple[int, int] | None = None
+    _xp_round: tuple[int, int] | None = None
+    _xp_buys: int = 0
     _full_units: set[str] = field(default_factory=set)  # tướng không nhận thêm món '?' trong vòng này
     _full_round: tuple[int, int] | None = None
     _aug_rerolled: set[int] = field(default_factory=set)  # thẻ lõi đã quay ở màn chọn lõi hiện tại
@@ -442,9 +445,9 @@ class InGameBrain:
     def _hp_for_rules(self, st: GameState) -> int | None:
         """Máu dùng cho luật kinh tế. Trận thử 3: shop che bảng máu suốt giai đoạn 3–4, bot ôm 60 vàng
         mà chết. Từ giai đoạn 4, nếu đã nhiều vòng không đọc được máu thì coi như máu thấp để còn roll."""
-        if st.round and st.round[0] >= 4:
-            last = self._hp_round
-            blind = last is None or (st.round[0] - last[0]) * 7 + st.round[1] - last[1] >= HP_BLIND_ROUNDS
+        if st.round and st.round[0] >= 3:
+            last = self._hp_round or (3, 1)
+            blind = (st.round[0] - last[0]) * 7 + st.round[1] - last[1] >= HP_BLIND_ROUNDS
             if blind:
                 low = self.cfg.economy.low_hp
                 return low if self.hp is None else min(self.hp, low)
@@ -453,7 +456,7 @@ class InGameBrain:
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""
         eco = (self.active or self.cfg).economy
-        decided = decide_spend_why(st, eco, self.roll_done)
+        decided = decide_spend_why(st, eco, self.roll_done, self._reroll_hunting(st))
         if decided is None:
             return None
         kind, why = decided
@@ -461,6 +464,12 @@ class InGameBrain:
         if blocked_round != () and blocked_round == st.round:
             return None
         self._spend_blocked.pop(kind, None)
+        if kind == "buy_xp":
+            if st.round != self._xp_round:
+                self._xp_round, self._xp_buys = st.round, 0
+            if self._xp_buys >= MAX_XP_PER_ROUND:
+                return None  # trận thử 7: đọc cấp kẹt ở 7 nên bấm XP 15 lần liền
+            self._xp_buys += 1
         key = "buttons.buy_xp" if kind == "buy_xp" else "buttons.reroll"
         pt = self._pt(key)
         if pt is None:
@@ -546,6 +555,19 @@ class InGameBrain:
         self.roster.moved_to_board(slot)
         self._buy_blocked = False  # vừa có chỗ trống thật
         return f"place:{slot}->{r},{c}"
+
+    def _reroll_hunting(self, st: GameState) -> str | None:
+        """Bài reroll (có `requires`) đang săn 3 sao: có từ 3 tới 8 bản một tướng chính, hoặc đã tới 3-5."""
+        comp = self.comp
+        if comp is None or not comp.requires:
+            return None
+        for name in comp.core:
+            n = self.roster.owned[name]
+            if 3 <= n < 9:
+                return f"{n} bản {name}"
+        if st.round and st.round >= (3, 5):
+            return "đã tới 3-5"
+        return None
 
     def _prune_board_names(self) -> None:
         """Đủ 3 bản thì game gộp thành 1 tướng: bỏ các ô thừa trong sổ bàn cờ, để số tướng tối thiểu trên

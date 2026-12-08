@@ -224,6 +224,15 @@ class CompPlanner:
         return self.current
 
 
+ECON_RANK = 2.5  # lõi cho vàng chưa có trong danh sách: xếp ngay sau 3 lõi chung mạnh nhất
+
+
+def _is_econ(title: str) -> bool:
+    """Lõi cho vàng (vd. "Gain 28 Gold", "Silver Destiny+") đáng giữ dù chưa có trong danh sách."""
+    t = title.lower()
+    return "gold" in t or "destiny" in t
+
+
 def pick_augment(
     titles: list[str | None], comp: Comp | None, generic: Iterable[str]
 ) -> tuple[int, str]:
@@ -243,6 +252,9 @@ def pick_augment(
         elif t in generic:
             key = (1, generic.index(t))
             why = "lõi mạnh chung cho mọi bài"
+        elif _is_econ(t):
+            key = (1, ECON_RANK)
+            why = "lõi cho vàng"
         else:
             continue
         if best is None or key < best[0]:
@@ -273,8 +285,10 @@ def augment_decision(
         idx, why = pick_augment(titles, comp, generic)
         return "pick", idx, why
 
-    def badness(i: int) -> int:
+    def badness(i: int) -> float:
         t = titles[i]
+        if t and _is_econ(t):
+            return ECON_RANK
         if not t or t not in generic:
             return 1000
         return generic.index(t)

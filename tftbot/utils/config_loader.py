@@ -158,6 +158,7 @@ class EconomyConfig(_Strict):
     enabled: bool = True
     profile: str = "fast8"                # tên hồ sơ trong `profiles` (M5: mỗi đội hình ghi một tên)
     profiles: dict[str, EconomyProfile] = Field(default_factory=_default_profiles)
+    reroll_hunt_keep: int = Field(20, ge=0)  # bài reroll đủ bản chủ lực (hoặc từ 3-5) thì roll xuống mức này
     interest_cap: int = Field(50, ge=0)   # giữ tối đa bấy nhiêu vàng để ăn lãi
     excess_buffer: int = Field(4, ge=0)   # vàng dư hơn interest_cap + mức này thì mới tiêu
     max_level: int = Field(9, ge=1, le=10)

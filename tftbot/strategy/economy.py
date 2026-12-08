@@ -123,7 +123,7 @@ def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] =
 
 
 def decide_spend_why(
-    st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()
+    st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = (), hunting: str | None = None
 ) -> tuple[Spend, str] | None:
     """Như `decide_spend` nhưng kèm lý do bằng tiếng Việt (cho nhật ký giải thích)."""
     if not cfg.enabled or st.gold is None:
@@ -154,8 +154,11 @@ def decide_spend_why(
     if roll_above(keep := hp_keep(st.hp, cfg)):
         return "roll", f"máu {st.hp} thấp: không giữ lãi, roll tới còn {keep} vàng"
 
-    if roll_above(keep := slow_roll_keep(st.round, cfg)):
-        return "roll", f"slow roll ({cfg.profile}): roll phần vàng trên {keep}"
+    if (keep := slow_roll_keep(st.round, cfg)) is not None:
+        if hunting and roll_above(cfg.reroll_hunt_keep):
+            return "roll", f"bài reroll đã có {hunting}: roll xuống còn {cfg.reroll_hunt_keep} vàng để lên 3 sao"
+        if roll_above(keep):
+            return "roll", f"slow roll ({cfg.profile}): roll phần vàng trên {keep}"
 
     if gold - cfg.xp_cost >= cfg.interest_cap + cfg.excess_buffer:
         if level is not None and level < max_level:

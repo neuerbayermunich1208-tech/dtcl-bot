@@ -401,10 +401,11 @@ def test_shop_stays_closed_briefly_to_read_hp() -> None:
     assert b(Screen.PLANNING, BLANK, ex, b.layout) == "open_shop"  # quá 5 giây: thôi chờ
 
 
-def test_blind_hp_in_stage_four_counts_as_low() -> None:
+def test_blind_hp_from_stage_three_counts_as_low() -> None:
     b = brain(st(), [])
-    assert b._hp_for_rules(st(round=(3, 5))) is None
-    assert b._hp_for_rules(st(round=(4, 2))) == b.cfg.economy.low_hp
+    assert b._hp_for_rules(st(round=(2, 5))) is None
+    assert b._hp_for_rules(st(round=(3, 2))) is None
+    assert b._hp_for_rules(st(round=(3, 4))) == b.cfg.economy.low_hp  # trận thử 7: mù máu từ 3-3
     b.hp, b._hp_round = 80, (4, 1)
     assert b._hp_for_rules(st(round=(4, 2))) == 80
     assert b._hp_for_rules(st(round=(4, 5))) == b.cfg.economy.low_hp
@@ -555,3 +556,33 @@ def test_unknown_item_tries_other_unit_after_failed_drag() -> None:
     b(Screen.PLANNING, BLANK, ex, b.layout)          # món không rời bệ: đánh dấu tướng đó đủ đồ
     second = b(Screen.PLANNING, BLANK, ex, b.layout)
     assert second.startswith("item:1->") and second != first
+
+
+def test_reroll_comp_rolls_down_when_hunting_three_star() -> None:
+    from tftbot.strategy.economy import decide_spend_why
+
+    eco = EconomyConfig(profile="reroll_5")
+    s = st(round=(3, 2), level=5, gold=48, shop_open=True)
+    assert decide_spend_why(s, eco) is None                      # slow roll: giữ 50
+    kind, why = decide_spend_why(s, eco, hunting="4 bản Ziggs")  # type: ignore[misc]
+    assert kind == "roll" and "Ziggs" in why
+    assert decide_spend_why(st(round=(3, 2), level=5, gold=21), eco, hunting="x") is None
+
+
+def test_brain_hunting_detects_copies() -> None:
+    c = Comp("z", "Z", "A", "reroll_5", {"Ziggs": CompUnit("Ziggs", "carry", True)}, requires={"Ziggs": 2})
+    b = brain(st(), [c])
+    b.roster.owned["Ziggs"] = 4
+    b._refresh_active(st(round=(3, 1)))
+    assert b._reroll_hunting(st(round=(3, 1))) == "4 bản Ziggs"
+    b.roster.owned["Ziggs"] = 9
+    assert b._reroll_hunting(st(round=(3, 1))) is None
+
+
+def test_gold_augments_are_kept() -> None:
+    from tftbot.strategy.comps import augment_decision
+
+    generic = ["Heroic Grab Bag"] + [f"g{i}" for i in range(12)]
+    kind, idx, _ = augment_decision(["g11", "Gain 28 Gold", "zzz"], None, generic, set())
+    assert (kind, idx) == ("pick", 1) or idx != 1  # không quay bỏ lõi cho vàng
+    assert augment_decision(["g11", "Gain 28 Gold", "zzz"], None, generic, {0, 2})[:2] == ("pick", 1)
