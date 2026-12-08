@@ -16,6 +16,7 @@ components:
 # Món đặc biệt trên bệ đồ. `skip_top`: bỏ bấy nhiêu hàng pixel phía trên ảnh mẫu khi so (ô số đếm ở góc).
 specials:
   magnetic_remover: {name: Magnetic Remover, template: items/magnetic_remover.png, skip_top: 17}
+  component_anvil:  {name: Component Anvil,  template: items/component_anvil.png,  skip_top: 17}  # chưa có ảnh thì bỏ qua
 
 # Đồ hoàn chỉnh: tên -> 2 mảnh ghép. Theo công thức chuẩn các mùa gần đây; nếu patch đổi thì sửa ở đây.
 completed:

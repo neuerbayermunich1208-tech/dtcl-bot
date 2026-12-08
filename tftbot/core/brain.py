@@ -117,6 +117,8 @@ class InGameBrain:
     _moved_round: tuple[int, int] | None = None
     _unknown_target: str | None = None
     _reclaim_round: tuple[int, int] | None = None
+    _full_units: set[str] = field(default_factory=set)  # tướng không nhận thêm món '?' trong vòng này
+    _full_round: tuple[int, int] | None = None
     _aug_rerolled: set[int] = field(default_factory=set)  # thẻ lõi đã quay ở màn chọn lõi hiện tại
     _aug_seen: float = -1e9  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
@@ -693,6 +695,13 @@ class InGameBrain:
         if self._pending_item is not None:
             key, before, second = self._pending_item
             self._pending_item = None
+            if bench.count(key) >= before and key == "?" and self._unknown_target:
+                # tướng đó có lẽ đã đủ 3 món: vòng này đưa món chưa rõ cho tướng khác
+                log.info("Món chưa rõ không lên %s, thử tướng khác", self._unknown_target)
+                self._full_units.add(self._unknown_target)
+                self._full_round = st.round
+                self._unknown_target = None
+                return None
             if bench.count(key) >= before:
                 log.info("Ghép đồ: mảnh %s không rời bệ, thôi ghép tới vòng sau", key)
                 self._items_blocked_round = st.round
@@ -820,6 +829,11 @@ class InGameBrain:
         if slot is None:
             return None
         units = self.comp.units if self.comp else {}
+        if st.round != self._full_round:
+            self._full_units, self._full_round = set(), st.round
+        hexes = [h for h in self.board_names if unit_key(self.board_names[h], h) not in self._full_units]
+        if not hexes:
+            return None
 
         def rank(h: tuple[int, int]) -> tuple:
             name = self.board_names[h]
@@ -827,7 +841,7 @@ class InGameBrain:
             n = len(self.given.get(unit_key(name, h), []))
             return (n >= 3, u is None or u.role != "carry", u is None, n, -h[0])
 
-        hex_ = min(self.board_names, key=rank)
+        hex_ = min(hexes, key=rank)
         unit = unit_key(self.board_names[hex_], hex_)
         if len(self.given.get(unit, [])) >= 3:
             return None

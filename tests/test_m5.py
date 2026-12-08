@@ -540,3 +540,18 @@ def test_unknown_step_never_moves_remover() -> None:
     b.item_bench = FakeBench([["magnetic_remover", None]])  # type: ignore[assignment]
     b._refresh_active(s)
     assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("item")
+
+
+def test_unknown_item_tries_other_unit_after_failed_drag() -> None:
+    s = st(round=(4, 3), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(0, 3): "?", (0, 2): "Vi"})
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([[None, "?", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    first = b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert first.startswith("item:1->")
+    b(Screen.PLANNING, BLANK, ex, b.layout)          # món không rời bệ: đánh dấu tướng đó đủ đồ
+    second = b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert second.startswith("item:1->") and second != first
