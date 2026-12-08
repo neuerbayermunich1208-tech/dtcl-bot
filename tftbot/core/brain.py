@@ -111,7 +111,7 @@ class InGameBrain:
     _hp_wait: tuple[int, int] | None = None   # vòng đã chờ shop đóng để đọc máu
     _hp_wait_start: float = 0.0
     _max_level: int = 0
-    _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
+    _pending_spend: tuple[str, int, list] | None = None  # (buy_xp/roll, vàng lúc bấm, shop lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
     roll_done: set[str] = field(default_factory=set)  # cửa sổ roll (vd. "4-2") đã roll xong trận này
     planner: CompPlanner | None = None  # M5: chọn đội hình meta
@@ -314,8 +314,9 @@ class InGameBrain:
             if st.level < self._max_level:
                 st.level = self._max_level
             self._max_level = st.level
-        # Máu đầu vòng (để suy chuỗi) chỉ lấy lúc chắc chắn chưa giao tranh: không có quân địch, không chuyển cảnh.
-        self._update_hp(st, image, now=self.clock(), planning=screen is Screen.PLANNING and st.enemies == 0 and not transition)
+        # Máu để suy chuỗi: lấy số đầu tiên đọc được của mỗi vòng, trừ lúc chuyển cảnh. Trận thử 11: chỉ lấy lúc
+        # chuẩn bị không có địch thì không bao giờ có (shop mở che bảng), nên chuỗi không ghi lần nào.
+        self._update_hp(st, image, now=self.clock(), planning=not transition)
         if st.round is not None and st.round != self._board_round:
             self._board_round, self._board_est = st.round, 0
         if st.enemies == 0 and not transition:
@@ -334,7 +335,8 @@ class InGameBrain:
         planning = screen is Screen.PLANNING and st.enemies == 0 and not transition
 
         # Shop che bảng máu: lâu chưa đọc được máu thì để shop đóng thêm một lúc cho bot đọc đã.
-        hp_waiting = self.own_name is not None and now - self._hp_ok_at >= HP_STALE_S
+        # Chưa biết tên mình thì cũng để shop đóng một lúc mỗi vòng cho bot học tên.
+        hp_waiting = self.own_name is None or now - self._hp_ok_at >= HP_STALE_S
         if hp_waiting:
             if self._hp_wait != st.round:
                 self._hp_wait, self._hp_wait_start = st.round, now  # chờ tối đa một lần mỗi vòng
@@ -476,7 +478,7 @@ class InGameBrain:
         if self.own_name is None:
             # Nhãn tên trên linh thú không bị shop che. Chỉ học lúc không có quân địch (đang ở
             # bàn nhà), vì lúc đánh sân khách có cả linh thú đối thủ.
-            if st.enemies == 0:
+            if st.enemies == 0 and not st.shop_open:  # cần bảng người chơi (shop mở thì bị che)
                 self._last_hp_read = now
                 self.own_name = self.reader.find_own_name(image)
                 if self.own_name:
@@ -569,16 +571,19 @@ class InGameBrain:
         executor.tap(*pt, f"{label} (vàng {st.gold}, cấp {st.level}, vòng {st.round_text})")
         explain.info("[%s] %s: %s", st.round_text, label, why)
         assert st.gold is not None
-        self._pending_spend = (kind, st.gold)
+        self._pending_spend = (kind, st.gold, list(st.shop))
         return kind
 
     def _check_pending_spend(self, st: GameState) -> None:
         """Bấm mua XP/roll mà vàng không giảm thì tạm ngừng loại đó tới hết vòng (tránh bấm mãi)."""
         if self._pending_spend is None:
             return
-        kind, gold = self._pending_spend
+        kind, gold, shop = self._pending_spend
         self._pending_spend = None
-        if st.gold is not None and st.gold >= gold:
+        # Trận thử 11: có lượt roll miễn phí (lõi, phần thưởng) nên vàng không giảm mà shop vẫn đổi; coi là
+        # bấm hỏng thì bot ngừng roll cả vòng và chết với 50 vàng. Roll ăn nếu vàng giảm HOẶC shop đổi.
+        shop_changed = kind == "roll" and st.shop_open and any(st.shop) and list(st.shop) != shop
+        if st.gold is not None and st.gold >= gold and not shop_changed:
             log.info("Bấm %s mà vàng không giảm: tạm ngừng tới vòng sau", kind)
             self._spend_blocked[kind] = st.round
             return

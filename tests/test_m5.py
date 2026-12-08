@@ -768,3 +768,32 @@ def test_load_name_from_config_or_old_instance_folder(tmp_path) -> None:  # type
     b.cfg = b.cfg.model_copy(update={"player_name": "Moi"})
     b.load_name()
     assert b.own_name == "Moi"
+
+
+def test_free_roll_with_changed_shop_is_not_a_failure() -> None:
+    # trận thử 11: lượt roll miễn phí, vàng không giảm nhưng shop đổi: không được ngừng roll
+    b = brain(st(), [])
+    b._pending_spend = ("roll", 59, ["Varus", "Camille", "Swain", "Sett", "Alistar"])
+    b._check_pending_spend(st(round=(4, 5), gold=59, shop=["Kennen", "Ziggs", "Kai'Sa", "Rell", "Syndra"]))
+    assert "roll" not in b._spend_blocked
+    b._pending_spend = ("roll", 59, ["Kennen", "Ziggs", "Kai'Sa", "Rell", "Syndra"])
+    b._check_pending_spend(st(round=(4, 5), gold=59, shop=["Kennen", "Ziggs", "Kai'Sa", "Rell", "Syndra"]))
+    assert b._spend_blocked.get("roll") == (4, 5)
+
+
+def test_name_learned_only_when_shop_closed() -> None:
+    class NameReader(FakeReader):
+        calls = 0
+
+        def find_own_name(self, image: np.ndarray) -> str | None:
+            NameReader.calls += 1
+            return "Me"
+
+    s = st(round=(2, 2), shop_open=True, enemies=0)
+    b = brain(s, [])
+    b.reader = NameReader(s)  # type: ignore[assignment]
+    b._update_hp(s, BLANK, 100.0)
+    assert NameReader.calls == 0 and b.own_name is None
+    s2 = st(round=(2, 2), shop_open=False, enemies=0)
+    b._update_hp(s2, BLANK, 200.0)
+    assert b.own_name == "Me"

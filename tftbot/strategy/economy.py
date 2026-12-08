@@ -188,6 +188,8 @@ def decide_spend_why(
             need = -(-(st.xp[1] - st.xp[0]) // 4) * cfg.xp_cost
             # BunnyMuffins (Set 19): từ cấp 6 trở lên chỉ lên cấp khi sau đó còn >= 30 vàng.
             keep = cfg.level_keep_gold if level >= 6 else cfg.xp_keep_gold
+            if st.round is not None and st.round >= (4, 1):
+                keep = cfg.xp_keep_gold  # phải ổn định chậm nhất ở 4-1 (trận thử 11: cấp 6 ở 4-1 với 63 vàng)
             short = gold - need < keep
         if target is not None and level < target and not short and gold - cfg.xp_cost >= cfg.xp_keep_gold:
             if target != plan_level(st.round, cfg):

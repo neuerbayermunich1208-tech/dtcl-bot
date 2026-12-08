@@ -195,6 +195,8 @@ def test_brain_opens_shop_then_buys(layout) -> None:  # type: ignore[no-untyped-
     closed = state(shop_open=False)
     opened = state(shop=["Zoe", None, None, None, None])
     brain, _ = make_brain(layout, [closed, opened])
+    brain.own_name = "Me"  # chưa biết tên thì bot để shop đóng một lúc để học tên
+    brain._hp_ok_at = 0.0
     ex = DryRunExecutor()
     assert brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout) == "open_shop"
     assert brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout) == "buy:Zoe"

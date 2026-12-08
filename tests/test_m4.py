@@ -273,9 +273,14 @@ def test_no_xp_when_gold_cannot_finish_level() -> None:
 
 
 def test_from_level_six_keep_thirty_gold_after_leveling() -> None:
-    # 4-2 cấp 7, xp 24/60: cần 36 vàng; 60 vàng thì còn 24 < 30 nên chưa lên
-    assert decide_spend(st(round=(4, 2), level=7, gold=60, xp=(24, 60)), ECO) != "buy_xp"
-    assert decide_spend(st(round=(4, 2), level=7, gold=70, xp=(24, 60)), ECO) == "buy_xp"
+    # 3-5 cấp 6 muốn lên 7 (chuỗi thắng): xp 0/36 cần 36 vàng; 60 vàng thì còn 24 < 30 nên chưa lên
+    from tftbot.strategy.economy import decide_spend_why
+    r7 = ECO.model_copy(update={"profile": "reroll_7"})
+    assert decide_spend_why(st(round=(3, 5), level=6, gold=60, xp=(0, 36)), r7) is None or \
+        decide_spend_why(st(round=(3, 5), level=6, gold=60, xp=(0, 36)), r7)[0] != "buy_xp"  # type: ignore[index]
+    assert decide_spend(st(round=(3, 5), level=6, gold=70, xp=(0, 36)), r7) == "buy_xp"
+    # từ 4-1 phải ổn định: lên cấp theo mốc dù còn dưới 30 (trận thử 11: cấp 6 ở 4-1 với 63 vàng)
+    assert decide_spend(st(round=(4, 1), level=6, gold=63, xp=(0, 36)), ECO) == "buy_xp"
     # cấp 5 thì không giữ 30
     assert decide_spend(st(round=(3, 2), level=5, gold=20, xp=(10, 20)), ECO) == "buy_xp"
 
