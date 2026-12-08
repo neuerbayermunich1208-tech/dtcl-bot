@@ -91,6 +91,7 @@ game:
   sell_when_full: true          # hàng chờ đầy thì bán bớt
   swap_upgrades: true        # M5: đổi tướng 2 sao ở hàng chờ lên bàn thay tướng 1 sao
   combine_items: true        # M5: đọc bệ đồ, ghép đồ hoàn chỉnh cho tướng chủ lực của bài
+  items_hold_max: 4          # bệ đồ có từ 4 món (hoặc từ giai đoạn 4, hoặc máu thấp) thì ghép tạm cho tướng trên bàn
   pickup_orbs: true             # đi nhặt quả cầu đồ rơi
   carousel: true                # vòng đi chợ: chạy tới tướng mang đồ cần nhất
   orb_interval_s: 3.0

@@ -20,7 +20,7 @@ import numpy as np
 from tftbot.core.executor import Executor
 from tftbot.strategy.comps import Comp, CompPlanner, pick_augment
 from tftbot.strategy.economy import decide_spend_why, roll_window
-from tftbot.strategy.items import plan_item
+from tftbot.strategy.items import plan_fallback, plan_item, unit_key
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
@@ -230,6 +230,8 @@ class InGameBrain:
             # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
             st.bench = [n is not None for n in self.roster.bench]
         # Cấp không bao giờ giảm trong một trận: đọc ra thấp hơn mức đã thấy là đọc nhầm.
+        if st.level is None and self._max_level:
+            st.level = self._max_level  # đọc không ra: dùng cấp cao nhất đã thấy
         if st.level is not None:
             if st.level < self._max_level:
                 st.level = self._max_level
@@ -589,15 +591,31 @@ class InGameBrain:
             if slot is None:
                 return None  # chờ mảnh còn lại (vd. bệ đồ đang xếp lại)
             return self._drag_item(slot, hex_, need, bench, True, f"mảnh 2 {need} cho {unit} ({item})", executor)
-        on_board = {n: h for h, n in self.board_names.items()}
+        on_board = {n: h for h, n in self.board_names.items() if n != "?"}
         move = plan_item(bench, self.comp, self.recipes, set(on_board), self.given)
-        if move is None:
-            return None
-        hex_ = on_board[move.unit]
-        a, b = bench[move.first], bench[move.second]
+        if move is not None:
+            hex_, unit, item, first, second = on_board[move.unit], move.unit, move.item, move.first, move.second
+        else:
+            # Chủ lực chưa có hoặc thiếu mảnh: đồ nằm trên bệ là phí. Ghép tạm cho tướng đang trên bàn khi
+            # bệ đã nhiều đồ, từ giai đoạn 4, hoặc khi máu xuống thấp.
+            n_items = sum(1 for x in bench if x)
+            stage = st.round[0] if st.round else 0
+            low_hp = self.hp is not None and self.hp <= self.cfg.economy.low_hp
+            if not (n_items >= self.cfg.items_hold_max or stage >= 4 or low_hp):
+                return None
+            fb = plan_fallback(bench, self.comp, self.recipes, self.board_names, self.given)
+            if fb is None:
+                return None
+            hex_, item, first, second = fb
+            unit = unit_key(self.board_names[hex_], hex_)
+            explain.info(
+                "[%s] Ghép tạm %s cho %s: %s", st.round_text, item, unit,
+                "chủ lực của bài chưa lên bàn hoặc thiếu mảnh, bệ đồ đang có %d món" % n_items,
+            )
+        a, b = bench[first], bench[second]
         assert a is not None and b is not None
-        self._item_half = (move.unit, move.item, hex_, b)
-        return self._drag_item(move.first, hex_, a, bench, False, f"mảnh 1 {a} cho {move.unit} ({move.item})", executor)
+        self._item_half = (unit, item, hex_, b)
+        return self._drag_item(first, hex_, a, bench, False, f"mảnh 1 {a} cho {unit} ({item})", executor)
 
     def _drag_item(
         self, slot: int, hex_: tuple[int, int], key: str, bench: list[str | None], second: bool,

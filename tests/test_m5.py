@@ -318,3 +318,39 @@ def test_brain_swaps_two_star_onto_board() -> None:
     ex = DryRunExecutor()
     assert b(Screen.PLANNING, BLANK, ex, b.layout) == "swap:0->3,1"
     assert b.board_names[(3, 1)] == "Zoe" and b.roster.bench[0] == "Annie"
+
+
+# ---- ghép đồ tạm (trận thử 2: bệ đầy 10 món mà không lắp món nào) ---------------------------
+
+def test_fallback_gives_defensive_item_to_tank_and_offense_to_carry() -> None:
+    from tftbot.strategy.items import plan_fallback
+
+    c = carry_comp()
+    board = {(0, 2): "Vi", (3, 3): "Zoe"}
+    bench = ["chain_vest", "negatron_cloak", None]
+    hex_, item, _, _ = plan_fallback(bench, c, RECIPES, board, {})  # type: ignore[misc]
+    assert hex_ == (0, 2) and item == "Gargoyle Stoneplate"
+    bench = ["recurve_bow", "sparring_gloves"]
+    hex_, item, _, _ = plan_fallback(bench, c, RECIPES, {(0, 2): "Vi", (3, 3): "?"}, {})  # type: ignore[misc]
+    assert hex_ == (3, 3) and item == "Last Whisper"  # không có chủ lực: tướng hàng sau
+    assert plan_fallback(["spatula", "bf_sword"], c, RECIPES, board, {}) is None  # không tự ghép ấn
+
+
+def test_brain_uses_fallback_when_bench_is_full() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])  # Jinx (chủ lực) chưa có
+    b.board_names[(0, 1)] = "Vi"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["chain_vest", "negatron_cloak", "giants_belt", "recurve_bow", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) == "item:0->0,1"
+
+
+def test_brain_holds_items_early_when_few() -> None:
+    s = st(round=(2, 2), bench=[False] * 9, board_units=3, level=3)
+    b = brain(s, [carry_comp()])
+    b.board_names[(0, 1)] = "Vi"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["chain_vest", "negatron_cloak", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("item")

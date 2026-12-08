@@ -160,6 +160,8 @@ def decide_spend_why(
     if gold - cfg.xp_cost >= cfg.interest_cap + cfg.excess_buffer:
         if level is not None and level < max_level:
             return "buy_xp", f"vàng {gold} dư quá {cfg.interest_cap}: dùng phần dư lên cấp"
+        if level is None:
+            return None  # chưa đọc được cấp: chưa tiêu phần vàng dư
         if can_roll:
             return "roll", f"vàng {gold} dư quá {cfg.interest_cap} và đã cấp tối đa: roll phần dư"
 
