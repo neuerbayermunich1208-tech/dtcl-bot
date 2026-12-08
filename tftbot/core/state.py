@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 # Màn hình -> nút cần bấm (khóa trong layout `buttons.*`).
 NAV_BUTTONS: dict[Screen, str] = {
     Screen.LOBBY: "buttons.play",
+    Screen.MODE_PICK: "buttons.normal_mode",
     Screen.MODE_SELECT: "buttons.find_match",
     Screen.ACCEPT: "buttons.accept",
     Screen.GAME_OVER: "buttons.exit_game",

@@ -14,6 +14,7 @@ LAYOUT = Layout(
     {
         "buttons": {
             "play": [0.9, 0.9],
+            "normal_mode": [0.4, 0.3],
             "find_match": [0.8, 0.9],
             "accept": [0.5, 0.7],
             "exit_game": [0.5, 0.85],
@@ -56,7 +57,7 @@ def step(flow, screen):
 def test_full_game_cycle():
     flow, ex, clock, finished = _flow()
     seq = [
-        Screen.LOBBY, Screen.MODE_SELECT, Screen.QUEUE, Screen.ACCEPT, Screen.LOADING,
+        Screen.LOBBY, Screen.MODE_PICK, Screen.MODE_SELECT, Screen.QUEUE, Screen.ACCEPT, Screen.LOADING,
         Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT, Screen.AUGMENT, Screen.GAME_OVER, Screen.POST_GAME,
     ]
     for s in seq:
@@ -64,7 +65,7 @@ def test_full_game_cycle():
         clock.t += 1
     labels = [a[1] for a in ex.actions]
     assert labels == [
-        "buttons.play", "buttons.find_match", "buttons.accept", "chọn lõi giữa",
+        "buttons.play", "buttons.normal_mode", "buttons.find_match", "buttons.accept", "chọn lõi giữa",
         "buttons.exit_game", "buttons.play_again",
     ]
     assert finished == [1]

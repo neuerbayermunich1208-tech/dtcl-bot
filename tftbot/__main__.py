@@ -127,9 +127,13 @@ def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
     from tftbot.vision.layout import load_layout
     from tftbot.vision.screen_detector import ScreenDetector
 
+    import glob
+
     images = []
     if args.image:
-        for path in args.image:
+        # PowerShell/cmd không tự mở rộng dấu *, nên tự mở rộng ở đây.
+        paths = [p for pat in args.image for p in (sorted(glob.glob(pat)) or [pat])]
+        for path in paths:
             img = cv2.imread(path)
             if img is None:
                 raise CommandError(f"Không đọc được ảnh {path}")

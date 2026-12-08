@@ -8,6 +8,11 @@ Mỗi màn hình khai báo trong layout, mục `screens`:
         roi: [0.35, 0.60, 0.30, 0.20]       # vùng tìm kiếm
         threshold: 0.85                     # tùy chọn, mặc định match_threshold
         priority: 10                        # tùy chọn, số lớn được ưu tiên khi trùng
+      carousel:                             # nhiều template, mỗi cái một vùng riêng
+        template:
+          - {template: screens/a.png, roi: [0.88, 0.80, 0.12, 0.20]}
+          - screens/b.png                   # không ghi roi thì dùng roi chung bên dưới
+        roi: [0.0, 0.0, 0.15, 0.15]
 
 Màn hình nào có ảnh mẫu khớp vượt ngưỡng với điểm cao nhất (xét `priority` trước) thắng.
 """
@@ -31,6 +36,7 @@ class Screen(str, Enum):
     """Các màn hình bot cần phân biệt."""
 
     LOBBY = "lobby"            # sảnh chính, có nút Chơi
+    MODE_PICK = "mode_pick"    # bảng thẻ chế độ (Normal/Ranked...) hiện sau khi bấm Chơi
     MODE_SELECT = "mode_select"  # chọn chế độ, có nút Tìm trận
     QUEUE = "queue"            # đang tìm trận
     ACCEPT = "accept"          # popup Chấp nhận
@@ -50,7 +56,7 @@ class ScreenRule:
     """Luật nhận ra một màn hình."""
 
     screen: Screen
-    templates: tuple[str, ...]
+    templates: tuple[tuple[str, list[float] | None], ...]  # (tên template, roi riêng hoặc None)
     roi: list[float]
     threshold: float
     priority: int = 0
@@ -79,9 +85,18 @@ def parse_rules(layout: Layout) -> list[ScreenRule]:
         if not isinstance(spec, dict) or "template" not in spec or not is_rect(spec.get("roi")):
             raise ConfigError(f"screens.{name} cần có 'template' và 'roi' [x, y, w, h]")
         tpl = spec["template"]
-        templates = tuple(tpl) if isinstance(tpl, list) else (tpl,)
+        items = tpl if isinstance(tpl, list) else [tpl]
+        templates: list[tuple[str, list[float] | None]] = []
+        for item in items:
+            # Mỗi template có thể có vùng riêng: {template: ..., roi: [...]}; mặc định dùng roi chung.
+            if isinstance(item, dict):
+                if "template" not in item or not is_rect(item.get("roi")):
+                    raise ConfigError(f"screens.{name}: mục template dạng dict cần 'template' và 'roi'")
+                templates.append((str(item["template"]), item["roi"]))
+            else:
+                templates.append((str(item), None))
         rules.append(
-            ScreenRule(screen, templates, spec["roi"], float(spec.get("threshold", default_thr)), int(spec.get("priority", 0)))
+            ScreenRule(screen, tuple(templates), spec["roi"], float(spec.get("threshold", default_thr)), int(spec.get("priority", 0)))
         )
     return rules
 
@@ -99,8 +114,8 @@ class ScreenDetector:
         best: tuple[int, float, ScreenRule, Match] | None = None
         scores: dict[str, float] = {}
         for rule in self.rules:
-            roi = self.layout.ratio_to_rect(rule.roi)
-            for tpl in rule.templates:
+            for tpl, own_roi in rule.templates:
+                roi = self.layout.ratio_to_rect(own_roi or rule.roi)
                 m = self.matcher.match(screen, tpl, roi, self.layout.scale)
                 if m is None:
                     continue
