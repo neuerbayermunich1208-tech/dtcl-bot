@@ -81,6 +81,7 @@ game:
   wanted: []                    # tên tướng (tiếng Anh) muốn ưu tiên mua, vd. [Jinx, Vi]
   use_comps: true               # M5: tự chọn đội hình meta trong data/comps/ theo trận và mua theo bài
   comps_dir: data/comps
+  comp: null                    # đội hình muốn chơi (vd. ahri_alune, xem `python -m tftbot comps`); null = bot tự chọn
   buy_pairs: true               # mua thêm tướng đã có để lên sao
   pairs_any_until_stage: 3      # sau giai đoạn này chỉ gom sao cho tướng thuộc bài đang theo
   fill_board: true              # đầu trận mua tướng rẻ cho đủ quân

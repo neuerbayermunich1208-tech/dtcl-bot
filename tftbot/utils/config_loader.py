@@ -196,6 +196,7 @@ class GameConfig(_Strict):
     wanted: list[str] = Field(default_factory=list)  # tên tướng luôn ưu tiên mua (cộng với tướng của bài đang theo)
     use_comps: bool = True                # M5: tự chọn đội hình meta trong comps_dir và mua theo bài
     comps_dir: str = "data/comps"
+    comp: str | None = None               # đội hình người chơi chọn (khóa file hoặc tên); None/"auto" = bot tự chọn theo trận
     augments_file: str = "data/augments.yaml"
     buy_pairs: bool = True                # mua thêm tướng đã có để lên sao
     pairs_any_until_stage: int = Field(3, ge=1, le=9)  # sau giai đoạn này chỉ gom sao tướng thuộc bài

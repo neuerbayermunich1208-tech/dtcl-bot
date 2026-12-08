@@ -1,6 +1,8 @@
 name: Juggernaut Trickshot Vayne
 tier: A
 profile: fast8
+source: báo cáo meta mùa 19 patch 19.1b (12/2026), xem docs/cach_choi.md
+updated: 2026-12-08
 units:
   Vayne:        {role: carry, core: true, pos: [4, 7], items: ["Guinsoo's Rageblade", "Kraken's Fury", Last Whisper]}
   Graves:       {role: carry, core: true, pos: [1, 2], items: ["Sterak's Gage", Hand of Justice, "Striker's Flail"]}

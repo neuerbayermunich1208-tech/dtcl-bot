@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tftbot.utils.config_loader import ConfigError, load_yaml, resolve_path
+from tftbot.utils.config_loader import ConfigError, EconomyProfile, load_yaml, resolve_path
 
 log = logging.getLogger(__name__)
 explain = logging.getLogger("tftbot.explain")
@@ -47,6 +47,9 @@ class Comp:
     components: tuple[str, ...] = ()
     augments: tuple[str, ...] = ()
     requires: dict[str, int] = field(default_factory=dict)
+    plan: EconomyProfile | None = None  # lịch vận hành riêng của bài (mốc cấp, lúc roll); None = dùng hồ sơ `profile`
+    source: str = ""                    # trang meta/hướng dẫn làm nguồn cho bài này
+    updated: str = ""                   # ngày cập nhật gần nhất (YYYY-MM-DD)
 
     @property
     def core(self) -> list[str]:
@@ -111,13 +114,19 @@ def _comp_from_dict(key: str, data: dict, champions: Iterable[str], items: Itera
         if champs and n not in champs:
             errors.append(f"early: tướng '{n}' không có trong data/champions.yaml")
     requires = {str(k): int(v) for k, v in (data.get("requires") or {}).items()}
+    plan = None
+    if data.get("plan"):
+        try:
+            plan = EconomyProfile(**data["plan"])
+        except Exception as exc:  # pydantic ValidationError: báo gọn theo tên bài
+            errors.append(f"plan: {exc}")
     if errors:
         raise ConfigError(f"Đội hình {key}:\n  - " + "\n  - ".join(errors))
     return Comp(
         key, name, tier, profile, units, early,
         tuple(str(c) for c in (data.get("components") or [])),
         tuple(str(a) for a in (data.get("augments") or [])),
-        requires,
+        requires, plan, str(data.get("source") or ""), str(data.get("updated") or ""),
     )
 
 
@@ -135,6 +144,23 @@ def load_comps(
     ]
     log.info("Đã nạp %d đội hình: %s", len(comps), ", ".join(c.name for c in comps))
     return comps
+
+
+def find_comp(comps: Iterable[Comp], key: str) -> Comp:
+    """Tìm đội hình theo khóa file hoặc tên (không phân biệt hoa thường, dấu cách/gạch dưới như nhau)."""
+    comps = list(comps)
+
+    def norm(text: str) -> str:
+        return "".join(c for c in text.lower() if c.isalnum())
+
+    want = norm(key)
+    exact = [c for c in comps if want in (norm(c.key), norm(c.name))]
+    part = exact or [c for c in comps if want and (want in norm(c.key) or want in norm(c.name))]
+    if len(part) != 1:
+        have = ", ".join(f"{c.key} ({c.name})" for c in comps)
+        problem = "không có" if not part else "khớp nhiều hơn một"
+        raise ConfigError(f"Đội hình '{key}': {problem} trong danh sách. Các đội hình đang có: {have}")
+    return part[0]
 
 
 @dataclass(frozen=True)
@@ -179,12 +205,21 @@ class CompPlanner:
     lock_stage: int = 5  # từ giai đoạn này không đổi bài nữa
     lose_lock: int = 3   # từ giai đoạn 3, thua liền bấy nhiêu trận thì chốt bài đang theo (không đổi qua lại)
     current: Comp | None = None
+    pinned: Comp | None = None  # đội hình người chơi chọn trước trận: theo đúng bài này cả trận, không đổi
     _last_round: tuple[int, int] | None = None
 
     def reset(self) -> None:
         """Sang trận mới: chưa chọn bài."""
         self.current = None
         self._last_round = None
+
+    def pin(self, key: str | None) -> Comp | None:
+        """Chốt đội hình theo khóa file (vd. `ahri_alune`) hoặc tên hiển thị; None hoặc "auto" để bot tự chọn."""
+        if not key or key.strip().lower() == "auto":
+            self.pinned = None
+            return None
+        self.pinned = find_comp(self.comps, key)
+        return self.pinned
 
     def margin(self, stage: int) -> float:
         """Khoảng điểm bài mới phải hơn bài hiện tại để được đổi."""
@@ -201,6 +236,11 @@ class CompPlanner:
         không đổi qua lại (đổi bài lúc thua chuỗi tốn vàng và máu)."""
         if not self.comps:
             return None
+        if self.pinned is not None:
+            if self.current is not self.pinned:
+                self.current = self.pinned
+                explain.info("Chơi bài %s: người chơi đã chọn trước trận, không đổi bài", self.pinned.name)
+            return self.current
         if self.current is not None and rnd == self._last_round:
             return self.current
         self._last_round = rnd

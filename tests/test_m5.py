@@ -882,3 +882,52 @@ def test_failed_two_star_swap_is_not_sold() -> None:
     # nhịp sau ô chờ vẫn hiện 2 sao: cú đổi chỗ trượt -> không bán, trả sổ như cũ
     assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("sell")
     assert b.roster.bench[0] == "Jinx" and b.board_names[(3, 1)] == "Zoe"
+
+
+# ---- người chơi chọn đội hình trước trận ----------------------------------------------------
+
+def test_pinned_comp_is_followed_and_never_switched() -> None:
+    from collections import Counter
+
+    from tftbot.strategy.comps import find_comp
+    from tftbot.utils.config_loader import ConfigError
+
+    a, b_ = comp("ahri_alune", "S", Jinx=True), comp("vayne_graves", "B", Vi=True)
+    p = CompPlanner([a, b_])
+    assert p.pin("Vayne Graves") is b_ and p.pin("vayne") is b_
+    p.update((2, 1), Counter({"Jinx": 3}), ["Jinx"])
+    assert p.current is b_  # có nhiều tướng bài khác vẫn theo bài đã chọn
+    p.update((4, 1), Counter({"Jinx": 9}), [])
+    assert p.current is b_
+    p.reset()
+    p.update((1, 2), Counter(), [])
+    assert p.current is b_  # sang trận mới vẫn giữ lựa chọn
+    assert p.pin("auto") is None and p.pinned is None
+    with pytest.raises(ConfigError):
+        find_comp([a, b_], "khong_co")
+
+
+def test_comp_own_plan_overrides_profile() -> None:
+    from tftbot.strategy.comps import _comp_from_dict
+    from tftbot.strategy.economy import target_level
+
+    data = {
+        "name": "X", "tier": "A", "profile": "fast8", "updated": "2026-12-08", "source": "trang meta",
+        "units": {"Jinx": {"role": "carry", "core": True}},
+        "plan": {"level_plan": {"2-1": 4, "3-1": 6, "3-5": 7}, "roll_down": {"3-5": 30}},
+    }
+    c = _comp_from_dict("x", data, [], [], [])
+    assert c.plan is not None and c.updated == "2026-12-08"
+    b = brain(st(), [c])
+    cfg = b._refresh_active(st(round=(3, 5)))
+    assert cfg.economy.plan.roll_down == {"3-5": 30}
+    assert target_level((3, 1), cfg.economy) == 6
+    assert b.cfg.economy.profile == "fast8"  # cấu hình gốc không đổi
+
+
+def test_cli_lists_comps(capsys) -> None:  # type: ignore[no-untyped-def]
+    from tftbot.__main__ import main
+
+    assert main(["comps"]) == 0
+    out = capsys.readouterr().out
+    assert "ahri_alune" in out and "cập nhật 2026-12-08" in out

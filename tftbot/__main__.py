@@ -111,6 +111,8 @@ def cmd_run(cfg: BotConfig, args: argparse.Namespace) -> None:
 
     if args.games:
         cfg.session.max_games = args.games
+    if args.comp:
+        cfg.game.comp = args.comp
     client = _client(cfg, args.instance)
     log_dir = setup_logging(cfg.logging.level, cfg.logging.dir, f"instance{args.instance}")
     controls = Controls()
@@ -178,6 +180,27 @@ def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
         print(f"{name}: {det.screen.value} ({det.score:.2f}) | {scores}")
 
 
+def cmd_comps(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In danh sách đội hình trong data/comps để người chơi chọn (`run --comp <khóa>` hoặc `game.comp`)."""
+    from tftbot.strategy.comps import load_comps
+    from tftbot.utils.config_loader import load_yaml
+    from tftbot.vision.game_reader import load_champions
+
+    champions = load_champions(cfg.game.champions_file)
+    completed = (load_yaml(cfg.game.items_file).get("completed") or {}).keys()
+    comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
+    chosen = (cfg.game.comp or "").strip().lower()
+    print(f"{len(comps)} đội hình (đang chọn: {cfg.game.comp or 'bot tự chọn'}):")
+    for c in sorted(comps, key=lambda c: (c.tier, c.key)):
+        mark = "*" if chosen and chosen in (c.key.lower(), c.name.lower()) else " "
+        how = "lịch riêng" if c.plan else c.profile
+        print(
+            f" {mark} {c.key:<18} hạng {c.tier} | {how:<10} | cập nhật {c.updated or '?':<10} | "
+            f"chủ lực: {', '.join(c.carries)} | {c.name}"
+        )
+    print("Chọn: python -m tftbot run --comp <khóa>   hoặc ghi `comp: <khóa>` trong mục game của config/bot.yaml")
+
+
 def cmd_scorecard(cfg: BotConfig, args: argparse.Namespace) -> None:
     """In bảng chấm các bước cơ bản của một trận, đọc từ file log."""
     from pathlib import Path
@@ -240,7 +263,11 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--instance", type=int, default=0)
     rn.add_argument("--dry-run", action="store_true", help="Chỉ nhận diện và ghi log, không bấm gì")
     rn.add_argument("--games", type=int, default=None, help="Số trận tối đa (ghi đè bot.yaml)")
+    rn.add_argument("--comp", default=None, help="Đội hình muốn chơi (khóa hoặc tên, xem lệnh comps); 'auto' = bot tự chọn")
     rn.set_defaults(func=cmd_run)
+
+    cp = sub.add_parser("comps", help="Liệt kê các đội hình meta bot biết chơi")
+    cp.set_defaults(func=cmd_comps)
 
     dt = sub.add_parser("detect", help="Xem bot nhận ra màn hình nào")
     dt.add_argument("--instance", type=int, default=0)
@@ -280,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_bot_config(args.config)
-        if args.command != "scorecard":  # bảng chấm chỉ đọc log, không tạo file log mới
+        if args.command not in ("scorecard", "comps"):  # hai lệnh này chỉ đọc, không tạo file log mới
             setup_logging(cfg.logging.level, cfg.logging.dir)
         args.func(cfg, args)
     except (ConfigError, CommandError) as exc:

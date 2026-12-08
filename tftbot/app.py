@@ -49,6 +49,10 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
         completed = (load_yaml(cfg.game.items_file).get("completed") or {}).keys()
         comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
         planner = CompPlanner(comps) if comps else None
+        if planner is not None and cfg.game.comp:
+            pinned = planner.pin(cfg.game.comp)
+            if pinned is not None:
+                log.info("Người chơi chọn đội hình: %s (%s)", pinned.name, pinned.key)
     generic = [str(a) for a in (load_yaml(cfg.game.augments_file).get("generic") or [])]
     from tftbot.strategy.items import load_recipes
     from tftbot.vision.item_bench import ItemBenchReader

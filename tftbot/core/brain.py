@@ -189,7 +189,11 @@ class InGameBrain:
             else:
                 wanted = list(dict.fromkeys(self.cfg.wanted + comp.wanted(stage)))
                 eco = self.cfg.economy
-                if comp.profile in eco.profiles and comp.profile != eco.profile:
+                if comp.plan is not None:
+                    # bài có lịch vận hành riêng (mốc cấp, lúc roll theo trang meta): dùng lịch đó
+                    name = f"bài {comp.key}"
+                    eco = eco.model_copy(update={"profiles": {**eco.profiles, name: comp.plan}, "profile": name})
+                elif comp.profile in eco.profiles and comp.profile != eco.profile:
                     eco = eco.model_copy(update={"profile": comp.profile})
                 self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco})
         return self.active

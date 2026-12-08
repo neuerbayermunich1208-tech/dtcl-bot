@@ -239,6 +239,18 @@ vàng là 3 sao (3 sao chưa thấy trong trận thử). Khi bàn đã đủ ng�
 đè lên tướng 1 sao yếu nhất trên bàn để hai tướng đổi chỗ: ưu tiên thay tướng ngoài bài. Bot không thay tướng
 chính của bài bằng tướng ngoài bài, và không thay tướng đang cầm đồ.
 
+## Chọn đội hình muốn chơi
+
+```
+python -m tftbot comps                    # danh sách đội hình, hạng, kiểu vận hành, ngày cập nhật
+python -m tftbot run --comp ahri_alune    # chơi đúng bài này cả trận, bot không tự đổi
+```
+
+Hoặc ghi `comp: ahri_alune` trong mục `game` của `config/bot.yaml`. Không chọn (hoặc `--comp auto`) thì bot tự
+chọn bài theo tướng đang có. Khi theo một bài, bot chỉ mua tướng của bài (cộng tướng lấp để giữ máu, sẽ bán khi có
+tướng đúng bài), lên cấp và roll đúng các mốc của bài (`profile`, hoặc `plan` riêng ghi trong file bài), ngoài các
+mốc đó chỉ roll khi máu thấp. Đổi patch thì sửa file trong `data/comps/` và ghi lại `source`, `updated`.
+
 ## Bảng chấm bước cơ bản sau mỗi trận
 
 Bot chơi theo luật viết sẵn, không tự học qua từng trận. Muốn biết nó đã chắc các thao tác cơ bản chưa thì

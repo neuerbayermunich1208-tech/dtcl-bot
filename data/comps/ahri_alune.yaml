@@ -1,6 +1,8 @@
 name: Choreographer Ahri Alune
 tier: S
 profile: fast8
+source: báo cáo meta mùa 19 patch 19.1b (12/2026), xem docs/cach_choi.md
+updated: 2026-12-08
 units:
   Ahri:      {role: carry, core: true, pos: [4, 6], items: [Jeweled Gauntlet, Spear of Shojin, "Rabadon's Deathcap"]}
   Alune:     {role: carry, core: true, pos: [4, 3], items: [Morellonomicon, Void Staff, Spear of Shojin]}

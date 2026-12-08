@@ -1,6 +1,8 @@
 name: Hyperpop Ziggs Reroll
 tier: A
 profile: reroll_5
+source: báo cáo meta mùa 19 patch 19.1b (12/2026), xem docs/cach_choi.md
+updated: 2026-12-08
 requires: {Ziggs: 2}
 units:
   Ziggs:     {role: carry, core: true, pos: [4, 2], items: ["Guinsoo's Rageblade", Jeweled Gauntlet, "Striker's Flail"]}
