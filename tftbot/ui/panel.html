@@ -40,6 +40,17 @@
   .stage { margin-bottom:7px; font-size:13px; }
   .stage b { color:var(--accent); font-weight:600; }
   .stage .tr { color:var(--dim); }
+  .chips { display:flex; flex-wrap:wrap; gap:7px; margin:6px 0 4px; }
+  .chip { width:54px; text-align:center; font-size:11px; color:var(--dim); line-height:1.2; overflow:hidden; text-overflow:ellipsis; }
+  .chip .pic { width:46px; height:46px; border-radius:9px; border:2px solid #8d97ad; overflow:hidden; display:grid; place-items:center; margin:0 auto 3px; background:#26314d; font-weight:700; color:#fff; font-size:15px; }
+  .chip .pic img { width:100%; height:100%; object-fit:cover; display:block; }
+  .chip.c2 .pic { border-color:#3fbf6f; } .chip.c3 .pic { border-color:#4a90e2; } .chip.c4 .pic { border-color:#b55cf0; }
+  .chip.c5 .pic { border-color:#f2c94c; } .chip.c7 .pic { border-color:#ff7ad9; }
+  .chip.sm { width:auto; } .chip.sm .pic { width:30px; height:30px; border-radius:7px; font-size:11px; margin:0; }
+  .avatars { display:flex; gap:4px; }
+  .units { display:grid; grid-template-columns:150px 1fr; gap:4px 12px; align-items:start; margin-top:14px; border-top:1px dashed var(--line); padding-top:12px; }
+  .units .lab { color:var(--dim); font-size:13px; padding-top:14px; }
+  .units .none { color:var(--dim); padding-top:14px; font-size:13px; }
   .tiles { display:grid; grid-template-columns:repeat(6, 1fr); gap:10px; }
   @media (max-width: 1200px) { .tiles { grid-template-columns:repeat(3, 1fr); } }
   .tile { background:var(--panel2); border:1px solid var(--line); border-radius:11px; padding:10px 12px; }
@@ -80,6 +91,7 @@
     <h2>Chọn đội hình cho trận</h2>
     <div id="comps"></div>
     <p class="note">Bot chỉ tìm trận Thường. Mở MuMu và vào sảnh ĐTCL trước khi bấm Bắt đầu.</p>
+    <p class="note" id="icon-note"></p>
   </section>
   <div class="right">
     <section>
@@ -96,6 +108,12 @@
         <span>Bài đang theo: <b id="s-comp">–</b></span>
         <span>Màn hình: <b id="s-screen">–</b></span>
         <span>Trận thứ: <b id="s-games">–</b></span>
+      </div>
+      <div class="units">
+        <div class="lab">Đội hình nhắm tới</div><div id="u-target" class="none">–</div>
+        <div class="lab">Đang trên bàn</div><div id="u-board" class="none">–</div>
+        <div class="lab">Hàng chờ</div><div id="u-bench" class="none">–</div>
+        <div class="lab">Shop</div><div id="u-shop" class="none">–</div>
       </div>
     </section>
     <section>
@@ -116,18 +134,38 @@ const TOKEN = "__TOKEN__";
 const STEPS = ["Mua", "Bán", "Kiểm tra máu", "Nâng cấp lv", "Hệ/tộc mùa hiện tại", "Ghép đồ hợp đội hình", "Ghép đồ tạm giữ máu", "Bán tướng khi không cần", "Xếp vị trí theo vai trò"];
 const SCREENS = {lobby:"sảnh", mode_pick:"chọn chế độ", mode_select:"phòng chờ", queue:"đang tìm trận", accept:"chấp nhận trận", loading:"đang tải", carousel:"vòng đi chợ", planning:"chuẩn bị", combat:"giao tranh", augment:"chọn lõi", item_pick:"chọn đồ", game_over:"hết trận", post_game:"sau trận", popup:"bảng thông báo", unknown:"chưa rõ"};
 const $ = id => document.getElementById(id);
-let selected = "", running = false;
+let selected = "", running = false, CH = {}, compsKey = "";
+const shown = {};
+
+function chip(name, sm) {
+  const c = CH[name] || {}, ini = name === "?" ? "?" : name.split(/[\s'.]+/).filter(Boolean).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+  const pic = c.icon ? `<img src="/champ/${c.slug}.png" alt="">` : esc(ini);
+  return `<span class="chip c${c.cost || 0}${sm ? " sm" : ""}" title="${esc(name)}"><span class="pic">${pic}</span>${sm ? "" : esc(name)}</span>`;
+}
+function chips(list) { return `<div class="chips">${list.map(n => chip(n)).join("")}</div>`; }
+function setUnits(id, list) {
+  const key = list.join("|");
+  if (shown[id] === key) return;      // không vẽ lại khi không đổi, kẻo ảnh nháy mỗi giây
+  shown[id] = key;
+  const el = $(id);
+  el.className = list.length ? "" : "none";
+  el.innerHTML = list.length ? chips(list) : "–";
+}
 
 function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
 
-function drawComps(data) {
-  selected = data.chosen || "";
+function drawComps(data, keep) {
+  CH = data.champs || {};
+  if (!keep) selected = data.chosen || "";
+  const all = Object.values(CH), have = all.filter(c => c.icon).length;
+  $("icon-note").textContent = have === all.length ? "" : `Ảnh tướng: đã có ${have}/${all.length}. Tướng chưa có ảnh hiện bằng chữ cái đầu; thêm ảnh vào thư mục assets/champions (tên file là tên tướng) thì trang tự nhận.`;
+  for (const k in shown) delete shown[k];
   const auto = {key:"", name:"Bot tự chọn", tier:"auto", carries:[], updated:"", plan:"", stages:[]};
   $("comps").innerHTML = [auto, ...data.comps].map(c => `
     <button class="comp ${c.key === selected ? "sel" : ""}" data-key="${esc(c.key)}">
-      <div class="top"><span class="tier ${c.tier}">${c.tier === "auto" ? "?" : c.tier}</span><span class="name">${esc(c.name)}</span></div>
+      <div class="top"><span class="tier ${c.tier}">${c.tier === "auto" ? "?" : c.tier}</span><span class="name">${esc(c.name)}</span><span class="avatars">${c.carries.map(n => chip(n, true)).join("")}</span></div>
       <div class="sub">${c.key ? "Chủ lực: " + esc(c.carries.join(", ")) + (c.updated ? " · cập nhật " + esc(c.updated) : "") : "Bot chấm điểm các bài theo tướng đang có rồi chọn, bị tranh thì đổi."}</div>
-      <div class="stages">${c.stages.map(s => `<div class="stage"><b>${esc(s.name)} (cấp ${s.level})</b>: ${esc(s.units.join(", "))}<div class="tr">Kích: ${esc(s.traits)}</div></div>`).join("")}
+      <div class="stages">${c.stages.map(s => `<div class="stage"><b>${esc(s.name)} (cấp ${s.level})</b>${chips(s.units)}<div class="tr">Kích: ${esc(s.traits)}</div></div>`).join("")}
         ${c.plan ? `<div class="note">Lên cấp và roll: ${esc(c.plan)}</div>` : ""}</div>
     </button>`).join("");
   document.querySelectorAll(".comp").forEach(b => b.onclick = () => {
@@ -158,6 +196,8 @@ function show(s) {
     return `<li><span class="t">${esc(e.t)}</span><span class="r">${m ? esc(m[1]) : ""}</span><span>${esc(m ? m[2] : e.text)}</span></li>`;
   }).join("");
   $("tail").textContent = s.tail.join("\n");
+  setUnits("u-target", s.target || []); setUnits("u-board", s.board || []);
+  setUnits("u-bench", s.bench || []); setUnits("u-shop", s.shop || []);
 }
 
 async function post(path, body) {
@@ -176,7 +216,12 @@ $("score").onclick = async () => {
   $("card-note").textContent = `Đạt ${d.passed}/9 bước, trận tới vòng ${d.round}. Đọc từ ${d.log}.`
     + (d.short ? " Trận này dừng sớm (chưa tới giai đoạn 4) nên điểm thấp là do chưa chơi xong, không phải bot chấm sai." : "");
 };
-fetch("/api/comps").then(r => r.json()).then(drawComps);
+async function loadComps(keep) {
+  const d = await (await fetch("/api/comps")).json(), key = JSON.stringify(d.champs);
+  if (key !== compsKey) { compsKey = key; drawComps(d, keep); }
+}
+loadComps(false);
+setInterval(() => { if (Object.values(CH).some(c => !c.icon)) loadComps(true); }, 15000);   // có ảnh mới thì tự hiện
 poll(); setInterval(poll, 1000);
 </script>
 </body>

@@ -118,3 +118,34 @@ def test_cli_has_panel_command() -> None:
 
     args = build_parser().parse_args(["panel", "--no-browser", "--port", "9000"])
     assert args.port == 9000 and args.no_browser
+
+
+def test_champion_pictures_are_served_only_from_the_icon_folder(panel, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    p, url = panel
+    p.icon_dir = tmp_path
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+    (tmp_path / "K'Sante.png").write_bytes(png)
+    (tmp_path / "ghi chu.txt").write_text("không phải ảnh")
+    champs = call(url + "/api/comps")[1]["champs"]  # type: ignore[index]
+    assert champs["K'Sante"] == {"cost": 3, "slug": "ksante", "icon": True} and champs["Ahri"]["icon"] is False
+    with urllib.request.urlopen(url + "/champ/ksante.png", timeout=5) as r:
+        assert r.read() == png and r.headers["Content-Type"] == "image/png"
+    assert call(url + "/champ/ahri.png")[0] == 404                    # chưa có ảnh: trang tự hiện chữ cái đầu
+    assert call(url + "/champ/..%2F..%2Fconfig%2Fbot.png")[0] == 404  # không đọc được file ngoài thư mục ảnh
+    assert call(url + "/champ/ghichu.png")[0] == 404
+
+
+def test_state_lists_shop_board_bench_and_target_board() -> None:
+    bot = BotProcess()
+    bot.comp = "ahri_alune"
+    bot.feed(P + "Trạng thái: vòng 4-1 | vàng 32 | cấp 7 | xp (6, 48) | máu 70 | bàn 7 | địch 0 | chờ 2/9 | "
+                 "shop: Ekko, -, K'Sante, -, Dr. Mundo | sổ bàn 7")
+    bot.feed(P + "Quân: bàn Ahri, Garen, ? | chờ Kayn, Kayn")
+    panel = Panel(load_bot_config(), bot)
+    s = panel.state()
+    assert s["shop"] == ["Ekko", "K'Sante", "Dr. Mundo"] and s["board"] == ["Ahri", "Garen", "?"]
+    assert s["bench"] == ["Kayn", "Kayn"]
+    ahri = next(c for c in panel.comps if c.key == "ahri_alune")
+    assert s["target"] == ahri.board_for(7) and len(s["target"]) == 7
+    bot.feed(P + "Trạng thái: vòng 4-1 | vàng 32 | cấp 7 | xp (6, 48) | máu 70 | bàn 7 | địch 0 | chờ 2/9 | shop: đóng | sổ bàn 7")
+    assert panel.state()["shop"] == []

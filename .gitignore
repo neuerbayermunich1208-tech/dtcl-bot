@@ -7,3 +7,5 @@ logs/*
 screenshots/
 .pytest_cache/
 recordings/
+# ảnh tướng cho bảng điều khiển: cắt từ ảnh chụp game trên máy người chơi, không đưa vào git
+assets/champions/

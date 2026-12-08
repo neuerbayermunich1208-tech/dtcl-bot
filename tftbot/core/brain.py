@@ -169,6 +169,7 @@ class InGameBrain:
     _stage_logged: tuple | None = None   # (bài, giai đoạn, cấp) đã ghi đội hình mục tiêu vào nhật ký
     _traits_logged: tuple | str = ""     # dòng "hệ đang kích" và "vị trí" gần nhất đã ghi
     _look_round: tuple[int, int] | None = None  # vòng đã hạ shop nhìn quanh sân
+    _units_logged: tuple[str, str] = ("", "")  # dòng "Quân: bàn ... | chờ ..." gần nhất đã ghi
     _missed_logged: set[tuple] = field(default_factory=set)  # (vòng, shop) đã ghi dòng "bỏ lỡ bản lên sao"
     _upgrade_tried: set[tuple] = field(default_factory=set)  # (vòng, tướng) đã thử mua bản lên sao lúc đang ngừng mua
 
@@ -299,6 +300,7 @@ class InGameBrain:
         self._traits_logged = ""
         self._look_round = None
         self._missed_logged.clear()
+        self._units_logged = ("", "")
         self._upgrade_tried.clear()
         self._occ_hits.clear()
         if self.bench_ref is not None:
@@ -388,6 +390,11 @@ class InGameBrain:
         if self.last_state is None or st.summary() != self.last_state.summary():
             # "sổ bàn": số tướng bot ghi là đã đặt lên bàn (thanh máu hay đếm thiếu khi bị che)
             log.info("Trạng thái: %s | sổ bàn %d", st.summary(), len(self.board_names))
+        # Tên tướng trên bàn và hàng chờ theo sổ ghi của bot (bảng điều khiển hiện ảnh tướng từ dòng này)
+        units = (", ".join(sorted(self.board_names.values())) or "-", ", ".join(n for n in self.roster.bench if n) or "-")
+        if units != self._units_logged:
+            self._units_logged = units
+            log.info("Quân: bàn %s | chờ %s", *units)
         self.last_state = st
         # Cuối vòng chuẩn bị game ẩn mọi thanh máu vài giây: đọc ra bàn 0, hàng chờ trống. Đó là chuyển
         # cảnh, không phải bàn trống thật: không xóa sổ tên, không kéo thả gì (trận thử 7: tướng thành "?").

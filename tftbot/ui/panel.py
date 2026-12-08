@@ -42,9 +42,30 @@ STATE = re.compile(
 HP = re.compile(r"brain: Máu: (\d+)")
 CLOCK = re.compile(r"(\d\d:\d\d:\d\d)")
 COMP = re.compile(r"(?:Chọn bài|Chơi bài) (.+?)(?: \(điểm|:)|Đổi bài .+? -> (.+?) \(|đổi sang (.+?) \(điểm")
+SHOP = re.compile(r"\| shop: (.*?)(?: \| sổ bàn|$)")
+UNITS = re.compile(r"Quân: bàn (.*) \| chờ (.*)$")
+ICON_DIR = "assets/champions"   # ảnh tướng (cắt từ ảnh chụp game của người chơi), không nằm trong git
+ICON_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 SCREEN = re.compile(r"Màn hình: \S+ -> (\S+)")
 STAGE_LEVEL = {"early": 5, "mid": 7, "late": 8}  # cấp tiêu biểu để hiện đội hình đầu/giữa/cuối trận
 MAX_EVENTS = 60
+
+
+def slug(name: str) -> str:
+    """Tên tướng thành tên file không dấu cách, không ký tự lạ: "K'Sante" -> "ksante", "Dr. Mundo" -> "drmundo"."""
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def icon_files(folder: Path) -> dict[str, Path]:
+    """Ảnh tướng đang có trong thư mục: {slug: file}. Tên file là tên tướng ("Ahri.png", "K'Sante.png"...)."""
+    if not folder.is_dir():
+        return {}
+    return {slug(p.stem): p for p in sorted(folder.iterdir()) if p.suffix.lower() in ICON_TYPES and slug(p.stem)}
+
+
+def names(text: str) -> list[str]:
+    """Tách "A, B, -, C" trong dòng log thành danh sách tên (bỏ ô trống)."""
+    return [n for n in (x.strip() for x in text.split(",")) if n and n != "-"]
 
 
 @dataclass
@@ -57,6 +78,9 @@ class BotProcess:
     comp: str = ""               # khóa bài đã chọn cho lần chạy này ("" = bot tự chọn)
     started_at: float = 0.0
     status: dict[str, str] = field(default_factory=dict)
+    shop: list[str] = field(default_factory=list)    # tên tướng đang có trong shop (shop đóng thì rỗng)
+    board: list[str] = field(default_factory=list)   # tướng trên bàn theo sổ ghi của bot
+    bench: list[str] = field(default_factory=list)   # tướng ở hàng chờ theo sổ ghi của bot
     comp_name: str = ""          # bài bot đang theo (đọc từ log)
     screen: str = ""
     games: int = 0
@@ -83,6 +107,7 @@ class BotProcess:
         with self._lock:
             self.comp, self.started_at, self.exit_code, self._stopping = comp, time.time(), None, False
             self.status, self.comp_name, self.screen, self.games = {}, "", "", 0
+            self.shop, self.board, self.bench = [], [], []
             self.events.clear()
             self.tail.clear()
         self.proc = subprocess.Popen(
@@ -123,11 +148,16 @@ class BotProcess:
                 if new["hp"] in ("None", "?") and self.status.get("hp"):
                     new["hp"] = self.status["hp"]  # shop che bảng máu: giữ số đọc được gần nhất
                 self.status = new
+                shop = SHOP.search(line)
+                self.shop = names(shop.group(1)) if shop and shop.group(1) != "đóng" else []
+            elif m := UNITS.search(line):
+                self.board, self.bench = names(m.group(1)), names(m.group(2))
             elif m := HP.search(line):
                 self.status["hp"] = m.group(1)
             elif "Bộ não: bắt đầu trận mới" in line:
                 self.games += 1
                 self.comp_name = ""
+                self.shop, self.board, self.bench = [], [], []
             elif m := SCREEN.search(line):
                 self.screen = m.group(1)
             if "tftbot.explain:" in line:
@@ -142,6 +172,7 @@ class BotProcess:
             return {
                 "running": self.running, "comp": self.comp, "comp_name": self.comp_name, "screen": self.screen,
                 "games": self.games, "status": dict(self.status), "events": list(self.events),
+                "shop": list(self.shop), "board": list(self.board), "bench": list(self.bench),
                 "tail": list(self.tail), "exit_code": self.exit_code,
                 "seconds": int(time.time() - self.started_at) if self.running else 0,
             }
@@ -177,9 +208,28 @@ class Panel:
         self.comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
         self.traits = load_traits(cfg.game.traits_file, champions)
         self.cards = comp_cards(self.comps, self.traits)
+        self.champions = champions
+        self.icon_dir = resolve_path(ICON_DIR)
+
+    def champs(self) -> dict[str, dict[str, Any]]:
+        """Mỗi tướng: giá, tên file ảnh và đã có ảnh chưa (chưa có thì trang hiện chữ cái đầu trên nền màu theo giá)."""
+        have = icon_files(self.icon_dir)
+        return {n: {"cost": c.cost, "slug": slug(n), "icon": slug(n) in have} for n, c in self.champions.items()}
+
+    def icon(self, name: str) -> tuple[bytes, str] | None:
+        """Ảnh của tướng có slug `name` (nội dung, kiểu file); None nếu chưa có. Chỉ đọc file trong thư mục ảnh."""
+        path = icon_files(self.icon_dir).get(name)
+        if path is None:
+            return None
+        return path.read_bytes(), ICON_TYPES[path.suffix.lower()]
 
     def state(self) -> dict[str, Any]:
-        return self.bot.snapshot()
+        s = self.bot.snapshot()
+        # đội hình bài đang theo nhắm tới ở cấp hiện tại
+        comp = next((c for c in self.comps if c.name == s["comp_name"] or (not s["comp_name"] and c.key == s["comp"])), None)
+        level = s["status"].get("level", "")
+        s["target"] = comp.board_for(int(level)) if comp and level.isdigit() and int(level) >= 1 else []
+        return s
 
     def start(self, comp: str, games: int | None) -> dict[str, Any]:
         if comp and comp not in {c.key for c in self.comps}:
@@ -239,7 +289,12 @@ def make_handler(panel: Panel) -> type[BaseHTTPRequestHandler]:
             if self.path == "/api/state":
                 return self._json(panel.state())
             if self.path == "/api/comps":
-                return self._json({"comps": panel.cards, "chosen": panel.cfg.game.comp or ""})
+                return self._json({"comps": panel.cards, "chosen": panel.cfg.game.comp or "", "champs": panel.champs()})
+            if m := re.fullmatch(r"/champ/([a-z0-9]+)\.png", self.path.split("?")[0]):
+                found = panel.icon(m.group(1))
+                if found is None:
+                    return self._json({"ok": False, "error": "chưa có ảnh tướng này"}, 404)
+                return self._send(200, found[0], found[1])
             if self.path == "/api/scorecard":
                 return self._json(panel.scorecard())
             self._json({"ok": False, "error": "không có trang này"}, 404)
