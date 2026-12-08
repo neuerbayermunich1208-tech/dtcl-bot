@@ -15,8 +15,8 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | M1 | Kết nối ADB, chụp màn hình, tool calibrate | xong |
 | M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
 | M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | xong |
-| M4 | Kinh tế, lên cấp, roll, ghép sao | đang làm (code xong, chờ chạy thử) |
-| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | chưa |
+| M4 | Kinh tế, lên cấp, roll, ghép sao | xong |
+| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | đang làm: phần A (đội hình, lõi, nhật ký) xong; phần B (đồ, sao, vị trí) chờ ảnh mẫu |
 | M6 | Đa instance, GUI | chưa |
 
 ## Cài đặt (Windows)
@@ -187,6 +187,36 @@ Luật máu chỉ chạy khi bot đã đọc được máu của mình.
 Ngoài ra bot giữ vàng theo mốc 10 để ăn lãi. Tướng lấp bàn không được làm tụt mốc lãi; tướng muốn mua
 và tướng để lên sao được tụt một mốc. Bấm mua XP hoặc roll mà vàng không giảm thì bot ngừng loại đó tới
 vòng sau. Ghép sao do game tự làm khi đủ 3 bản; bot ưu tiên mua tướng đã có bản để lên sao.
+
+## M5: đội hình meta, chọn lõi, nhật ký giải thích
+
+**Đội hình** nằm trong `data/comps/*.yaml`, mỗi file một bài (xem `data/comps/README.md`): tên, hạng S/A/B/C,
+hồ sơ kinh tế (`fast8`, `reroll_6`...), tướng (vai trò, tướng chính, vị trí, đồ), tướng giữ đầu trận, mảnh đồ
+ưu tiên ở vòng đi chợ, lõi hợp bài, và `requires` cho bài reroll (ví dụ cần sẵn 2 Ziggs mới theo).
+Bot kiểm tra tên tướng/đồ/hồ sơ khi khởi động và báo đủ mọi lỗi một lần.
+
+**Chọn bài theo trận.** Mỗi vòng mới bot chấm điểm mọi bài: hạng bài, mỗi bản tướng chính đã có 3 điểm,
+tướng khác 1,5, tướng giữ đầu trận 1 (tới hết giai đoạn 3), tướng chính đang ở shop 0,5. Đầu trận bot theo bài
+hạng cao; bài khác phải hơn bài đang theo 2 điểm (giai đoạn 2), 3 (giai đoạn 3), 6 (giai đoạn 4) mới đổi;
+từ giai đoạn 5 khóa bài. Bài đang theo quyết định tướng nào cần mua và **kiểu roll** (hồ sơ kinh tế của bài).
+Từ giai đoạn 4, bot không mua cặp tướng lạ ngoài bài nữa (`pairs_any_until_stage: 3`).
+
+**Lõi.** Bot đọc tên 3 thẻ bằng OCR, chọn lõi trong danh sách của bài đang theo, rồi tới danh sách chung
+`data/augments.yaml`; không thẻ nào quen thì chọn thẻ giữa.
+
+**Nhật ký giải thích** (tiếng Việt) ở `logs/<instance>/<ngày>_giai_thich.log`, ví dụ:
+
+```
+[3-1] Chọn bài Choreographer Ahri Alune (điểm 2.0): chưa có tướng nào, chọn bài hạng cao
+[3-1] Mua Annie: tướng giữ đầu trận của bài Choreographer Ahri Alune
+[4-2] Roll: cửa sổ roll 4-2, roll tới còn 20 vàng
+Chọn lõi Commerce Core: lõi mạnh chung cho mọi bài
+```
+
+Tắt đội hình: `game.use_comps: false` (bot quay về danh sách `wanted` như M4).
+
+**Phần B (đang làm):** đọc bệ đồ và ghép đồ đúng tướng chủ lực theo `items` của bài, đọc sao, xếp tướng
+theo `pos`, đổi tướng 2 sao lên bàn, chọn mảnh đồ ở vòng đi chợ theo `components`. Cần ảnh mẫu đồ và sao.
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 

@@ -18,7 +18,8 @@ import cv2
 import numpy as np
 
 from tftbot.core.executor import Executor
-from tftbot.strategy.economy import decide_spend, roll_window
+from tftbot.strategy.comps import Comp, CompPlanner, pick_augment
+from tftbot.strategy.economy import decide_spend_why, roll_window
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
@@ -27,6 +28,7 @@ from tftbot.vision.objects import CarouselScanner, CarouselUnit, MultiMatcher, O
 from tftbot.vision.screen_detector import Screen
 
 log = logging.getLogger(__name__)
+explain = logging.getLogger("tftbot.explain")  # nhật ký giải thích: vì sao bot làm vậy
 
 # Thứ tự ô bàn cờ để đặt tướng (hàng, cột): hàng giữa trước, từ giữa ra hai bên.
 HP_INTERVAL_S = 8.0  # đọc máu mỗi bấy nhiêu giây
@@ -88,6 +90,10 @@ class InGameBrain:
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
     roll_done: set[str] = field(default_factory=set)  # cửa sổ roll (vd. "4-2") đã roll xong trận này
+    planner: CompPlanner | None = None  # M5: chọn đội hình meta
+    generic_augments: list[str] = field(default_factory=list)  # data/augments.yaml
+    active: GameConfig | None = None    # cấu hình đang áp dụng (đã cộng tướng + hồ sơ kinh tế của bài)
+    _active_key: tuple | None = None
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -96,6 +102,40 @@ class InGameBrain:
             self.carousel = CarouselScanner(self.layout)
         if self.item_matcher is None:
             self.item_matcher = MultiMatcher(scales=(1.0,))
+        self.active = self.cfg
+
+    @property
+    def augment_names(self) -> list[str]:
+        """Mọi tên lõi biết trước (để sửa lỗi OCR)."""
+        names = list(self.generic_augments)
+        if self.planner:
+            for c in self.planner.comps:
+                names += [a for a in c.augments if a not in names]
+        return names
+
+    @property
+    def comp(self) -> Comp | None:
+        """Đội hình đang theo (None nếu không dùng đội hình)."""
+        return self.planner.current if self.planner else None
+
+    def _refresh_active(self, st: GameState) -> GameConfig:
+        """Cộng tướng của bài đang theo vào danh sách muốn mua và dùng hồ sơ kinh tế của bài."""
+        if self.planner is not None:
+            self.planner.update(st.round, self.roster.owned, st.shop)
+        comp = self.comp
+        stage = st.round[0] if st.round else 1
+        key = (comp.key if comp else None, stage <= 3)
+        if key != self._active_key or self.active is None:
+            self._active_key = key
+            if comp is None:
+                self.active = self.cfg
+            else:
+                wanted = list(dict.fromkeys(self.cfg.wanted + comp.wanted(stage)))
+                eco = self.cfg.economy
+                if comp.profile in eco.profiles and comp.profile != eco.profile:
+                    eco = eco.model_copy(update={"profile": comp.profile})
+                self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco})
+        return self.active
 
     # ---- vòng đời ------------------------------------------------------------------------
 
@@ -109,6 +149,10 @@ class InGameBrain:
         self._pending_spend = None
         self._spend_blocked.clear()
         self.roll_done.clear()
+        if self.planner is not None:
+            self.planner.reset()
+        self._active_key = None
+        self.active = self.cfg
         self._last_round = None
         self.last_state = None
         self._max_level = 0
@@ -117,7 +161,7 @@ class InGameBrain:
 
     def __call__(self, screen: Screen, image: np.ndarray, executor: Executor, layout: Layout) -> str:
         if screen is Screen.AUGMENT:
-            return self._augment(executor)
+            return self._augment(image, executor)
         if screen is Screen.ITEM_PICK:
             if (pt := self._pt("buttons.item_pick_middle")) is None:
                 return "wait"
@@ -133,7 +177,21 @@ class InGameBrain:
 
     # ---- từng màn hình -------------------------------------------------------------------
 
-    def _augment(self, executor: Executor) -> str:
+    def _augment(self, image: np.ndarray, executor: Executor) -> str:
+        """Đọc tên 3 lõi, chọn theo bài đang theo (M5); không đọc được thì chọn thẻ giữa."""
+        titles: list[str | None] = []
+        try:
+            cards = [self.layout.ratio_to_point(p) for p in self.layout.raw("augment.cards")]
+            if self.cfg.enabled:
+                titles = self.reader.read_augments(image, self.augment_names)
+        except (KeyError, AttributeError):
+            cards = []
+        if len(cards) == 3 and titles:
+            idx, why = pick_augment(titles, self.comp, self.generic_augments)
+            x, y = cards[idx]
+            explain.info("Chọn lõi %s", why)
+            executor.tap(x, y, f"chọn lõi {titles[idx] or ''} (thẻ {idx + 1})", think=True)
+            return f"augment:{idx}"
         try:
             x, y = self.layout.point("buttons.augment_middle")
         except KeyError:
@@ -162,6 +220,7 @@ class InGameBrain:
             self._board_round, self._board_est = st.round, 0
         if st.enemies == 0:
             self._board_est = max(self._board_est, st.board_units)
+        cfg = self._refresh_active(st)
         self._check_pending_buy(st)
         self._check_pending_place(st)
         self._check_pending_spend(st)
@@ -177,11 +236,11 @@ class InGameBrain:
                 return "open_shop"
 
         if planning and self.cfg.sell_when_full and st.bench and all(st.bench):
-            slot = pick_sell(self.roster, self.cfg, self.champions)
+            slot = pick_sell(self.roster, cfg, self.champions)
             if slot is not None and (act := self._sell(slot, executor)):
                 return act
 
-        buys = plan_buys(st, self.roster, self.cfg, self.champions, self.roll_done) if not self._buy_blocked else []
+        buys = plan_buys(st, self.roster, cfg, self.champions, self.roll_done) if not self._buy_blocked else []
         if buys:
             return self._buy(buys[0], st, executor)
 
@@ -229,9 +288,24 @@ class InGameBrain:
         assert name is not None
         pt = self.layout.ratio_to_point(self.layout.raw("shop.buy")[slot])
         executor.tap(*pt, f"mua {name} (ô {slot + 1}, còn {st.gold} vàng)")
+        explain.info("[%s] Mua %s: %s", st.round_text, name, self._buy_reason(name))
         self._pending_buy = (slot, name, st.gold, list(self.roster.bench), self.roster.owned[name])
         self.roster.bought(name, st.bench)
         return f"buy:{name}"
+
+    def _buy_reason(self, name: str) -> str:
+        comp = self.comp
+        n = self.roster.owned[name]
+        if comp and name in comp.units:
+            role = {"carry": "chủ lực", "tank": "đỡ đòn", "support": "hỗ trợ"}[comp.units[name].role]
+            return f"tướng {role} của bài {comp.name}" + (f", đã có {n} bản" if n else "")
+        if comp and name in comp.early:
+            return f"tướng giữ đầu trận của bài {comp.name}"
+        if name in self.cfg.wanted:
+            return "nằm trong danh sách muốn mua"
+        if n:
+            return f"đã có {n} bản, mua để lên sao"
+        return "tướng rẻ để đủ quân đầu trận"
 
     def _check_pending_buy(self, st: GameState) -> None:
         """Mua mà vàng không giảm và tướng vẫn nằm trong shop = mua hụt (thường vì hàng chờ đầy).
@@ -279,9 +353,11 @@ class InGameBrain:
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""
-        kind = decide_spend(st, self.cfg.economy, self.roll_done)
-        if kind is None:
+        eco = (self.active or self.cfg).economy
+        decided = decide_spend_why(st, eco, self.roll_done)
+        if decided is None:
             return None
+        kind, why = decided
         blocked_round = self._spend_blocked.get(kind, ())
         if blocked_round != () and blocked_round == st.round:
             return None
@@ -292,6 +368,7 @@ class InGameBrain:
             return None
         label = "mua XP" if kind == "buy_xp" else "roll"
         executor.tap(*pt, f"{label} (vàng {st.gold}, cấp {st.level}, vòng {st.round_text})")
+        explain.info("[%s] %s: %s", st.round_text, label, why)
         assert st.gold is not None
         self._pending_spend = (kind, st.gold)
         return kind
@@ -306,7 +383,7 @@ class InGameBrain:
             log.info("Bấm %s mà vàng không giảm: tạm ngừng tới vòng sau", kind)
             self._spend_blocked[kind] = st.round
             return
-        eco = self.cfg.economy
+        eco = (self.active or self.cfg).economy
         win = roll_window(st.round, eco, self.roll_done)
         if kind == "roll" and win is not None and st.gold is not None and st.gold - eco.roll_cost < win.floor:
             self.roll_done.add(win.key)
@@ -321,6 +398,11 @@ class InGameBrain:
             return None
         src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
         executor.drag(*src, *drop, f"bán {self.roster.bench[slot]} (ô chờ {slot + 1})")
+        comp = self.comp
+        explain.info(
+            "Bán %s: hàng chờ đầy, tướng này %s", self.roster.bench[slot],
+            f"không thuộc bài {comp.name}" if comp else "ít bản nhất",
+        )
         self.roster.sold(slot)
         self._buy_blocked = False  # vừa có chỗ trống thật
         return f"sell:{slot}"

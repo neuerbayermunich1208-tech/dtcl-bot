@@ -1,0 +1,16 @@
+name: Swiftstriker Jazz Kayle
+tier: A
+profile: fast8
+units:
+  Kayle:  {role: carry, core: true, pos: [4, 7], items: ["Guinsoo's Rageblade", Jeweled Gauntlet, "Striker's Flail"]}
+  Yorick: {role: tank, core: true, pos: [1, 3], items: [Gargoyle Stoneplate, Spirit Visage, "Warmog's Armor"]}
+  Mel:    {role: carry, pos: [4, 5], items: [Void Staff, Spear of Shojin, Morellonomicon]}
+  Galio:  {role: tank, pos: [1, 4]}
+  Olaf:   {role: tank, pos: [1, 2]}
+  Locke:  {role: support, pos: [2, 6]}
+  Bard:   {role: support, pos: [4, 3]}
+  Swain:  {role: tank, pos: [4, 1]}
+  Smeech: {role: support, pos: [1, 5]}
+early: [Olaf, Gnar, Annie, Karthus]
+components: [recurve_bow, rod, chain_vest, sparring_gloves]
+augments: [Death By A Thousand Cuts, Speedy Double Kill, Bodyguard Training]

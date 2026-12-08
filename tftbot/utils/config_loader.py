@@ -189,8 +189,12 @@ class GameConfig(_Strict):
     enabled: bool = True                  # false = chỉ điều hướng như M2
     champions_file: str = "data/champions.yaml"
     items_file: str = "data/items.yaml"
-    wanted: list[str] = Field(default_factory=list)  # tên tướng ưu tiên mua (M5 lấy từ đội hình)
+    wanted: list[str] = Field(default_factory=list)  # tên tướng luôn ưu tiên mua (cộng với tướng của bài đang theo)
+    use_comps: bool = True                # M5: tự chọn đội hình meta trong comps_dir và mua theo bài
+    comps_dir: str = "data/comps"
+    augments_file: str = "data/augments.yaml"
     buy_pairs: bool = True                # mua thêm tướng đã có để lên sao
+    pairs_any_until_stage: int = Field(3, ge=1, le=9)  # sau giai đoạn này chỉ gom sao tướng thuộc bài
     fill_board: bool = True               # đầu trận mua tướng rẻ cho đủ quân
     fill_until_stage: int = Field(3, ge=1, le=9)
     fill_max_cost: int = Field(2, ge=1, le=5)

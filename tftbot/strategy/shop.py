@@ -115,7 +115,7 @@ def plan_buys(
         cost = champions[name].cost if name in champions else 99
         if name in wanted:
             return (0, cost)
-        if cfg.buy_pairs and counts[name] > 0:
+        if cfg.buy_pairs and counts[name] > 0 and (not wanted or stage <= cfg.pairs_any_until_stage):
             return (1, cost)
         if cfg.fill_board and stage <= cfg.fill_until_stage and units < level + 1 and cost <= cfg.fill_max_cost:
             return (2, cost)

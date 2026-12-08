@@ -79,7 +79,10 @@ flow:
 game:
   enabled: true
   wanted: []                    # tên tướng (tiếng Anh) muốn ưu tiên mua, vd. [Jinx, Vi]
+  use_comps: true               # M5: tự chọn đội hình meta trong data/comps/ theo trận và mua theo bài
+  comps_dir: data/comps
   buy_pairs: true               # mua thêm tướng đã có để lên sao
+  pairs_any_until_stage: 3      # sau giai đoạn này chỉ gom sao cho tướng thuộc bài đang theo
   fill_board: true              # đầu trận mua tướng rẻ cho đủ quân
   fill_until_stage: 3
   fill_max_cost: 2

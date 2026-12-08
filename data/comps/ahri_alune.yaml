@@ -1,0 +1,17 @@
+name: Choreographer Ahri Alune
+tier: S
+profile: fast8
+units:
+  Ahri:      {role: carry, core: true, pos: [4, 6], items: [Jeweled Gauntlet, Spear of Shojin, "Rabadon's Deathcap"]}
+  Alune:     {role: carry, core: true, pos: [4, 3], items: [Morellonomicon, Void Staff, Spear of Shojin]}
+  Garen:     {role: tank, core: true, pos: [1, 3], items: [Gargoyle Stoneplate, "Sterak's Gage", "Warmog's Armor"]}
+  Leona:     {role: tank, pos: [1, 4]}
+  "K'Sante": {role: tank, pos: [1, 5]}
+  Yone:      {role: support, pos: [1, 2]}
+  Viego:     {role: support, pos: [2, 6]}
+  Malzahar:  {role: support, pos: [4, 2]}
+  Dr. Mundo: {role: tank, pos: [1, 6]}
+early: [Neeko, Lux, Elise, Annie, Ekko]
+components: [rod, tear, chain_vest, sparring_gloves]
+augments: [Glass Cannon, Staffsmith, Caster Apprentice, Cybernetic Uplink, Commerce Core, Wand Overflow,
+           Cry Me a River, Hold the Line]

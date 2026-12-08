@@ -1,0 +1,31 @@
+# Lõi (augment) theo thứ tự ưu tiên chung, dùng khi đội hình đang theo không ghi lõi nào trong 3 thẻ.
+# Tên tiếng Anh đúng như trong game. Lõi của từng đội hình nằm trong data/comps/*.yaml (khóa augments).
+# Nguồn: báo cáo meta 12/2026; các lõi kinh tế/đồ phổ biến được đặt cao vì hợp với mọi bài.
+generic:
+  - Commerce Core
+  - Epic Rolldown
+  - Prismatic Ticket
+  - Cybernetic Uplink
+  - Bodyguard Training
+  - Focused Fire
+  - Sword Overflow
+  - Wand Overflow
+  - Belt Overflow
+  - Swordsmith
+  - Staffsmith
+  - Caster Apprentice
+  - Glass Cannon
+  - Death By A Thousand Cuts
+  - Cybernetic Implants
+  - Gilded Steel
+  - Ascension
+  - Royalties
+  - Trade Sector
+  - Spirit of Redemption
+  - Hold the Line
+  - Solo Plate
+  - Backup Bows
+  - Makeshift Armor II
+  - Advanced Loan+
+  - World Tour
+  - Quick Streaks

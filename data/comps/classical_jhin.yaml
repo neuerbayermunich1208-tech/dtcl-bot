@@ -1,0 +1,17 @@
+name: Classical Jhin
+tier: S
+profile: fast8
+units:
+  Jhin:     {role: carry, core: true, pos: [4, 7], items: [Infinity Edge, Last Whisper, Deathblade]}
+  Thresh:   {role: tank, core: true, pos: [1, 4], items: [Gargoyle Stoneplate, Spirit Visage, Crownguard]}
+  Mel:      {role: carry, core: true, pos: [3, 3], items: [Morellonomicon, Spear of Shojin]}
+  Vladimir: {role: support, pos: [3, 5], items: [Morellonomicon, Blue Buff, Adaptive Helm]}
+  Galio:    {role: tank, pos: [1, 2]}
+  "K'Sante": {role: tank, pos: [1, 3]}
+  Nasus:    {role: tank, pos: [1, 5]}
+  Lucian:   {role: support, pos: [4, 6]}
+  Smeech:   {role: support, pos: [2, 4]}
+early: [Renata Glasc, Nasus, Lillia, Samira, Katarina, Lucian, Galio]
+components: [bf_sword, sparring_gloves, recurve_bow, chain_vest]
+augments: [Swordsmith, Sword Overflow, "Virtuoso's Circlet", Epic Rolldown, Deadlier Blades, Focused Fire,
+           Bodyguard Training, Spirit of Redemption]

@@ -1,0 +1,17 @@
+name: Juggernaut Beach Pop Ashe
+tier: B
+profile: reroll_6
+requires: {Ashe: 2}
+units:
+  Ashe:   {role: carry, core: true, pos: [4, 7], items: [Infinity Edge, Last Whisper, Deathblade]}
+  Lulu:   {role: support, core: true, pos: [4, 6], items: [Spear of Shojin, "Archangel's Staff", Blue Buff]}
+  Annie:  {role: tank, core: true, pos: [1, 3], items: [Gargoyle Stoneplate, Crownguard, "Warmog's Armor"]}
+  Taric:  {role: tank, pos: [1, 4], items: ["Warmog's Armor", Gargoyle Stoneplate, Sunfire Cape]}
+  Zac:    {role: tank, pos: [1, 5]}
+  Yorick: {role: tank, pos: [1, 2]}
+  Syndra: {role: support, pos: [4, 3]}
+  Ziggs:  {role: support, pos: [4, 2]}
+early: [Ashe, Ziggs, Kobuko, Renekton, Lulu, Annie]
+components: [bf_sword, tear, chain_vest, sparring_gloves]
+augments: [Death By A Thousand Cuts, Trade Sector, Flowing Tears, Cybernetic Uplink, "Seraphim's Staff",
+           All That Shimmers, Prismatic Ticket, Solo Plate]

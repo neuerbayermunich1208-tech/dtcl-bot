@@ -32,6 +32,13 @@ def setup_logging(level: str = "INFO", log_dir: str = "logs", instance: str = "m
     filehandler = logging.FileHandler(logfile, encoding="utf-8")
     filehandler.setFormatter(logging.Formatter(_FORMAT))
     root.addHandler(filehandler)
+    # Nhật ký giải thích (M5): vì sao bot chọn bài, mua, roll, lên cấp. Đọc lại sau trận để học.
+    explain = logging.getLogger("tftbot.explain")
+    for h in list(explain.handlers):
+        explain.removeHandler(h)
+    explainfile = logging.FileHandler(folder / f"{datetime.now():%Y-%m-%d}_giai_thich.log", encoding="utf-8")
+    explainfile.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
+    explain.addHandler(explainfile)
     return folder
 
 

@@ -1,0 +1,16 @@
+name: Hyperpop Ziggs Reroll
+tier: A
+profile: reroll_5
+requires: {Ziggs: 2}
+units:
+  Ziggs:     {role: carry, core: true, pos: [4, 2], items: ["Guinsoo's Rageblade", Jeweled Gauntlet, "Striker's Flail"]}
+  Kobuko:    {role: tank, core: true, pos: [1, 4], items: [Gargoyle Stoneplate, Spirit Visage, "Warmog's Armor"]}
+  Seraphine: {role: carry, core: true, pos: [4, 6], items: [Void Staff, Spear of Shojin, Morellonomicon]}
+  Lulu:      {role: support, pos: [3, 4]}
+  Tristana:  {role: support, pos: [4, 1]}
+  Garen:     {role: tank, pos: [1, 3]}
+  Swain:     {role: tank, pos: [1, 5]}
+  Teemo:     {role: carry, pos: [4, 7]}
+early: [Ziggs, Kobuko, Lulu, Tristana, Seraphine]
+components: [chain_vest, recurve_bow, rod, sparring_gloves]
+augments: [Glitterbomb, Caster Apprentice, Prismatic Ticket, Staffsmith, Solo Plate, Early Learnings, No Scout No Pivot]

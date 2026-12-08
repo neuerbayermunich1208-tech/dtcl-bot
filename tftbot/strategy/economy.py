@@ -118,6 +118,14 @@ def keep_gold(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()
 
 def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> Spend | None:
     """Nhịp này nên mua XP, roll, hay giữ vàng. `roll_done`: các cửa sổ roll đã roll xong trận này."""
+    res = decide_spend_why(st, cfg, roll_done)
+    return res[0] if res else None
+
+
+def decide_spend_why(
+    st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()
+) -> tuple[Spend, str] | None:
+    """Như `decide_spend` nhưng kèm lý do bằng tiếng Việt (cho nhật ký giải thích)."""
     if not cfg.enabled or st.gold is None:
         return None
     plan = cfg.plan
@@ -130,29 +138,30 @@ def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] =
         return keep is not None and can_roll and gold - cfg.roll_cost >= keep
 
     if st.hp is not None and 0 < st.hp <= cfg.panic_hp and roll_above(cfg.panic_keep):
-        return "roll"
+        return "roll", f"máu {st.hp} <= {cfg.panic_hp}: roll cứu máu, giữ {cfg.panic_keep} vàng"
 
     win = roll_window(st.round, cfg, roll_done)
     forced_roll = win is not None and win.forced and roll_above(win.floor)
     if level is not None and level < max_level and not forced_roll:
         target = target_level(st.round, cfg)
         if target is not None and level < target and gold - cfg.xp_cost >= cfg.xp_keep_gold:
-            return "buy_xp"
+            return "buy_xp", f"cấp {level} < cấp {target} nên có ở vòng này ({cfg.profile})"
 
     if win is not None and roll_above(win.floor):
-        return "roll"
+        why = "quá hạn chờ lên cấp" if win.forced else "đã đủ cấp"
+        return "roll", f"cửa sổ roll từ {win.key}, {why}: roll tới còn {win.floor} vàng"
 
-    if roll_above(hp_keep(st.hp, cfg)):
-        return "roll"
+    if roll_above(keep := hp_keep(st.hp, cfg)):
+        return "roll", f"máu {st.hp} thấp: không giữ lãi, roll tới còn {keep} vàng"
 
-    if roll_above(slow_roll_keep(st.round, cfg)):
-        return "roll"
+    if roll_above(keep := slow_roll_keep(st.round, cfg)):
+        return "roll", f"slow roll ({cfg.profile}): roll phần vàng trên {keep}"
 
     if gold - cfg.xp_cost >= cfg.interest_cap + cfg.excess_buffer:
         if level is not None and level < max_level:
-            return "buy_xp"
+            return "buy_xp", f"vàng {gold} dư quá {cfg.interest_cap}: dùng phần dư lên cấp"
         if can_roll:
-            return "roll"
+            return "roll", f"vàng {gold} dư quá {cfg.interest_cap} và đã cấp tối đa: roll phần dư"
 
     if (
         level is not None
@@ -160,5 +169,5 @@ def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] =
         and gold > cfg.late_keep_gold
         and roll_above(cfg.late_keep_gold)
     ):
-        return "roll"
+        return "roll", f"cấp {level} cuối trận: roll phần vàng trên {cfg.late_keep_gold}"
     return None

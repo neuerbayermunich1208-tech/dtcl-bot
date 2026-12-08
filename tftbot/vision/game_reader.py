@@ -127,6 +127,18 @@ class GameReader:
                 names[i] = self._name([t.text for t in self.ocr.read(c)])
         return names
 
+    def read_augments(self, image: np.ndarray, known: list[str]) -> list[str | None]:
+        """Tên 3 thẻ lõi (M5), sửa theo danh sách tên biết trước; tên lạ giữ nguyên chữ đọc được."""
+        out: list[str | None] = []
+        for i in range(3):
+            crop = self._crop(image, f"augment.titles.{i}")
+            if crop is None:
+                return []
+            texts = [t.text for t in self.ocr.read_line(crop)] or [t.text for t in self.ocr.read(crop)]
+            text = " ".join(texts).strip()
+            out.append((match_name(text, known, cutoff=0.8) if known else None) or (text or None))
+        return out
+
     def _name(self, texts: list[str]) -> str | None:
         for t in texts:
             found = match_name(t, self.champions)

@@ -1,0 +1,253 @@
+"""Đội hình meta (M5): nạp từ `data/comps/*.yaml`, chấm điểm theo tướng đang có, chọn và đổi bài.
+
+Mỗi trận bot không cố định một bài: ở mỗi vòng mới, bộ chọn chấm điểm mọi đội hình dựa trên số
+bản tướng bot đã có (tướng chính nặng điểm hơn), tướng chính đang có trong shop, và hạng đội hình.
+Bài mới phải hơn bài đang theo một khoảng `margin` mới được đổi, khoảng này tăng dần theo giai đoạn
+(đầu trận đổi dễ, cuối trận gần như khóa bài). Mọi lần chọn/đổi đều ghi lý do vào nhật ký giải thích.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tftbot.utils.config_loader import ConfigError, load_yaml, resolve_path
+
+log = logging.getLogger(__name__)
+explain = logging.getLogger("tftbot.explain")
+
+TIER_BONUS = {"S": 2.0, "A": 1.0, "B": 0.0, "C": -1.0}
+ROLES = ("carry", "tank", "support")
+
+
+@dataclass(frozen=True)
+class CompUnit:
+    """Một tướng trong đội hình."""
+
+    name: str
+    role: str = "support"
+    core: bool = False
+    pos: tuple[int, int] | None = None  # (hàng 1..4, cột 1..7); hàng 1 gần địch
+    items: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Comp:
+    """Một đội hình meta."""
+
+    key: str
+    name: str
+    tier: str
+    profile: str
+    units: dict[str, CompUnit]
+    early: tuple[str, ...] = ()
+    components: tuple[str, ...] = ()
+    augments: tuple[str, ...] = ()
+    requires: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def core(self) -> list[str]:
+        """Tướng chính phải có."""
+        return [u.name for u in self.units.values() if u.core]
+
+    @property
+    def carries(self) -> list[str]:
+        """Tướng chủ lực nhận đồ, theo thứ tự trong file."""
+        return [u.name for u in self.units.values() if u.role == "carry"]
+
+    def wanted(self, stage: int) -> list[str]:
+        """Tướng nên mua: đội hình cuối, cộng tướng giữ đầu trận khi còn ở giai đoạn 2–3."""
+        names = list(self.units)
+        if stage <= 3:
+            names += [n for n in self.early if n not in self.units]
+        return names
+
+    def item_plan(self) -> list[tuple[str, str]]:
+        """(tướng, đồ) theo thứ tự ưu tiên: tướng chủ lực trước, rồi tank, rồi còn lại."""
+        order = {"carry": 0, "tank": 1, "support": 2}
+        units = sorted(self.units.values(), key=lambda u: (order.get(u.role, 3), not u.core))
+        return [(u.name, it) for u in units for it in u.items]
+
+
+def _comp_from_dict(key: str, data: dict, champions: Iterable[str], items: Iterable[str], profiles: Iterable[str]) -> Comp:
+    champs = set(champions)
+    item_names = set(items)
+    errors: list[str] = []
+    name = str(data.get("name") or key)
+    tier = str(data.get("tier", "B")).upper()
+    if tier not in TIER_BONUS:
+        errors.append(f"tier '{tier}' phải là S/A/B/C")
+    profile = str(data.get("profile", "fast8"))
+    if profiles and profile not in profiles:
+        errors.append(f"profile '{profile}' không có trong game.economy.profiles")
+    units: dict[str, CompUnit] = {}
+    for uname, u in (data.get("units") or {}).items():
+        uname = str(uname)
+        u = u or {}
+        if champs and uname not in champs:
+            errors.append(f"tướng '{uname}' không có trong data/champions.yaml")
+        role = str(u.get("role", "support"))
+        if role not in ROLES:
+            errors.append(f"{uname}: role '{role}' phải là {'/'.join(ROLES)}")
+        pos = u.get("pos")
+        if pos is not None:
+            if not (isinstance(pos, list) and len(pos) == 2 and 1 <= pos[0] <= 4 and 1 <= pos[1] <= 7):
+                errors.append(f"{uname}: pos {pos} phải là [hàng 1-4, cột 1-7]")
+                pos = None
+            else:
+                pos = (int(pos[0]), int(pos[1]))
+        its = tuple(str(i) for i in (u.get("items") or []))
+        for it in its:
+            if item_names and it not in item_names:
+                errors.append(f"{uname}: đồ '{it}' không có trong data/items.yaml (completed)")
+        units[uname] = CompUnit(uname, role, bool(u.get("core", False)), pos, its)
+    if not units:
+        errors.append("chưa có tướng nào trong units")
+    early = tuple(str(n) for n in (data.get("early") or []))
+    for n in early:
+        if champs and n not in champs:
+            errors.append(f"early: tướng '{n}' không có trong data/champions.yaml")
+    requires = {str(k): int(v) for k, v in (data.get("requires") or {}).items()}
+    if errors:
+        raise ConfigError(f"Đội hình {key}:\n  - " + "\n  - ".join(errors))
+    return Comp(
+        key, name, tier, profile, units, early,
+        tuple(str(c) for c in (data.get("components") or [])),
+        tuple(str(a) for a in (data.get("augments") or [])),
+        requires,
+    )
+
+
+def load_comps(
+    folder: str | Path = "data/comps",
+    champions: Iterable[str] = (),
+    items: Iterable[str] = (),
+    profiles: Iterable[str] = (),
+) -> list[Comp]:
+    """Nạp mọi đội hình trong thư mục, kiểm tra tên tướng/đồ/hồ sơ kinh tế."""
+    root = resolve_path(folder)
+    champions, items, profiles = list(champions), list(items), list(profiles)
+    comps = [
+        _comp_from_dict(p.stem, load_yaml(p), champions, items, profiles) for p in sorted(root.glob("*.yaml"))
+    ]
+    log.info("Đã nạp %d đội hình: %s", len(comps), ", ".join(c.name for c in comps))
+    return comps
+
+
+@dataclass(frozen=True)
+class CompScore:
+    """Điểm của một đội hình và các lý do chính."""
+
+    comp: Comp
+    score: float
+    reasons: tuple[str, ...]
+
+
+def score_comp(comp: Comp, owned: Counter, shop: Iterable[str | None], stage: int) -> CompScore:
+    """Chấm điểm một đội hình theo tướng đã có, tướng chính trong shop và hạng đội hình."""
+    reasons: list[str] = []
+    for name, need in comp.requires.items():
+        if owned[name] < need:
+            return CompScore(comp, float("-inf"), (f"cần {need} {name}, mới có {owned[name]}",))
+    score = TIER_BONUS[comp.tier]
+    for u in comp.units.values():
+        n = min(owned[u.name], 3)
+        if n:
+            score += n * (3.0 if u.core else 1.5)
+            reasons.append(f"có {owned[u.name]} {u.name}")
+    if stage <= 3:
+        for name in comp.early:
+            if name not in comp.units and owned[name]:
+                score += min(owned[name], 3) * 1.0
+                reasons.append(f"có {owned[name]} {name} (giữ đầu trận)")
+    for name in shop:
+        if name and name in comp.units and comp.units[name].core:
+            score += 0.5
+            reasons.append(f"shop có {name}")
+    return CompScore(comp, score, tuple(reasons))
+
+
+@dataclass
+class CompPlanner:
+    """Chọn đội hình theo trận và đổi bài khi bài khác hợp hơn hẳn."""
+
+    comps: list[Comp]
+    margins: dict[int, float] = field(default_factory=lambda: {2: 2.0, 3: 3.0, 4: 6.0})
+    lock_stage: int = 5  # từ giai đoạn này không đổi bài nữa
+    current: Comp | None = None
+    _last_round: tuple[int, int] | None = None
+
+    def reset(self) -> None:
+        """Sang trận mới: chưa chọn bài."""
+        self.current = None
+        self._last_round = None
+
+    def margin(self, stage: int) -> float:
+        """Khoảng điểm bài mới phải hơn bài hiện tại để được đổi."""
+        if stage >= self.lock_stage:
+            return float("inf")
+        return self.margins.get(stage, min(self.margins.values()) if stage < min(self.margins) else 6.0)
+
+    def update(self, rnd: tuple[int, int] | None, owned: Counter, shop: Iterable[str | None]) -> Comp | None:
+        """Gọi mỗi nhịp; chỉ chấm lại khi sang vòng mới (hoặc chưa có bài)."""
+        if not self.comps:
+            return None
+        if self.current is not None and rnd == self._last_round:
+            return self.current
+        self._last_round = rnd
+        stage = rnd[0] if rnd else 1
+        shop = list(shop)
+        scores = sorted(
+            (score_comp(c, owned, shop, stage) for c in self.comps),
+            key=lambda s: (s.score, TIER_BONUS[s.comp.tier]),
+            reverse=True,
+        )
+        best = scores[0]
+        if best.score == float("-inf"):
+            return self.current
+        rnd_text = f"{rnd[0]}-{rnd[1]}" if rnd else "?"
+        if self.current is None:
+            self.current = best.comp
+            why = ", ".join(best.reasons) or "chưa có tướng nào, chọn bài hạng cao"
+            explain.info("[%s] Chọn bài %s (điểm %.1f): %s", rnd_text, best.comp.name, best.score, why)
+            return self.current
+        cur = next(s for s in scores if s.comp.key == self.current.key)
+        if best.comp.key != self.current.key and best.score > cur.score + self.margin(stage):
+            explain.info(
+                "[%s] Đổi bài %s (%.1f) -> %s (%.1f): %s",
+                rnd_text, self.current.name, cur.score, best.comp.name, best.score, ", ".join(best.reasons),
+            )
+            self.current = best.comp
+        return self.current
+
+
+def pick_augment(
+    titles: list[str | None], comp: Comp | None, generic: Iterable[str]
+) -> tuple[int, str]:
+    """Chọn 1 trong 3 lõi: ưu tiên lõi của bài đang theo, rồi danh sách chung; không biết thì chọn giữa.
+
+    `titles`: tên đã đọc (đã sửa theo danh sách tên lõi biết trước), None nếu đọc không ra.
+    Trả về (vị trí 0..2, lý do).
+    """
+    generic = list(generic)
+    best: tuple[tuple[int, int], int, str] | None = None
+    for i, t in enumerate(titles):
+        if not t:
+            continue
+        if comp and t in comp.augments:
+            key = (0, comp.augments.index(t))
+            why = f"lõi hợp bài {comp.name}"
+        elif t in generic:
+            key = (1, generic.index(t))
+            why = "lõi mạnh chung cho mọi bài"
+        else:
+            continue
+        if best is None or key < best[0]:
+            best = (key, i, f"{t}: {why}")
+    if best is None:
+        known = ", ".join(t for t in titles if t) or "không đọc được tên"
+        return 1, f"không có lõi nào trong danh sách ({known}): chọn thẻ giữa"
+    return best[1], best[2]

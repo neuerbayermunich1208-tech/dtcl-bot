@@ -40,7 +40,20 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
         return None
     champions = load_champions(cfg.game.champions_file)
     reader = GameReader(layout, ocr, champions)
-    return InGameBrain(layout, reader, cfg.game, champions, load_items(cfg.game.items_file))
+    from tftbot.utils.config_loader import load_yaml
+
+    planner = None
+    if cfg.game.use_comps:
+        from tftbot.strategy.comps import CompPlanner, load_comps
+
+        completed = (load_yaml(cfg.game.items_file).get("completed") or {}).keys()
+        comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
+        planner = CompPlanner(comps) if comps else None
+    generic = [str(a) for a in (load_yaml(cfg.game.augments_file).get("generic") or [])]
+    return InGameBrain(
+        layout, reader, cfg.game, champions, load_items(cfg.game.items_file), planner=planner,
+        generic_augments=generic,
+    )
 
 
 def run_bot(

@@ -1,0 +1,15 @@
+name: Renegade Qiyana Reroll
+tier: B
+profile: reroll_6
+requires: {Qiyana: 2}
+units:
+  Qiyana:    {role: carry, core: true, pos: [1, 5], items: [Hand of Justice, Edge of Night, Deathblade]}
+  Gragas:    {role: tank, core: true, pos: [1, 3], items: [Gargoyle Stoneplate, Evenshroud, Spirit Visage]}
+  Evelynn:   {role: carry, pos: [1, 6], items: ["Rabadon's Deathcap", Hand of Justice, Jeweled Gauntlet]}
+  Graves:    {role: support, pos: [1, 2]}
+  Ekko:      {role: tank, pos: [1, 4]}
+  "K'Sante": {role: tank, pos: [2, 4]}
+  Kennen:    {role: support, pos: [4, 4]}
+early: [Qiyana, Gragas, Kennen]
+components: [sparring_gloves, bf_sword, chain_vest, negatron_cloak]
+augments: []
