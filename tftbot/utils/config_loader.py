@@ -206,7 +206,7 @@ class GameConfig(_Strict):
     combine_items: bool = True            # M5: ghép đồ cho tướng của bài theo kế hoạch đồ
     pickup_orbs: bool = True
     carousel: bool = True
-    orb_interval_s: float = Field(3.0, gt=0)
+    orb_interval_s: float = Field(1.5, gt=0)
     open_shop_interval_s: float = Field(4.0, gt=0)
     economy: EconomyConfig = Field(default_factory=EconomyConfig)
 

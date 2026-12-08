@@ -240,7 +240,7 @@ def test_brain_places_unit_when_board_below_level(layout) -> None:  # type: igno
     brain, _ = make_brain(layout, [st])
     ex = DryRunExecutor()
     act = brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout)
-    assert act == "place:1->1,3"
+    assert act == "place:1->0,3"  # tướng ngoài bài: hàng đầu
     assert ex.actions[0][0] == "drag"
 
 
@@ -266,8 +266,8 @@ def test_brain_failed_place_blocks_hex(layout) -> None:  # type: ignore[no-untyp
     brain, _ = make_brain(layout, [st, st, st])
     ex = DryRunExecutor()
     img0 = np.zeros((720, 1280, 3), np.uint8)
-    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->1,3"
-    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->1,2"  # bàn không thêm tướng: thử ô khác
+    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->0,3"
+    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->0,2"  # bàn không thêm tướng: thử ô khác
 
 
 def test_brain_picks_up_orbs_with_cooldown(layout) -> None:  # type: ignore[no-untyped-def]

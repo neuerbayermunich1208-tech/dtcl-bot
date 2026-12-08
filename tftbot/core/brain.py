@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from tftbot.core.executor import Executor
-from tftbot.strategy.comps import Comp, CompPlanner, pick_augment
+from tftbot.strategy.comps import Comp, CompPlanner, augment_decision
 from tftbot.strategy.economy import decide_spend_why, roll_window
 from tftbot.strategy.items import plan_fallback, plan_item, unit_key
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
@@ -80,6 +80,7 @@ class InGameBrain:
     last_state: GameState | None = None
     _last_open_shop: float = -1e9
     _last_orb: float = -1e9
+    _last_orb_pt: tuple[int, int] | None = None
     _blocked_hexes: set[tuple[int, int]] = field(default_factory=set)
     _pending_place: tuple[tuple[int, int], int] | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo)
     _last_round: tuple[int, int] | None = None
@@ -111,7 +112,12 @@ class InGameBrain:
     _item_half: tuple[str, str, tuple[int, int], str] | None = None  # (tướng, đồ, ô, mảnh còn thiếu)
     _pending_item: tuple[str, int, bool] | None = None  # (mảnh vừa kéo, số mảnh đó lúc kéo, là mảnh thứ 2)
     _items_blocked_round: tuple[int, int] | None = None
-    _unknown_target: str | None = None  # tướng vừa nhận món '?'
+    _pending_pair: tuple | None = None  # (tướng, đồ, ô, mảnh a, mảnh b, số a trước, số b trước)
+    _moved: set[str] = field(default_factory=set)  # tướng đã xếp lại vị trí trong vòng này
+    _moved_round: tuple[int, int] | None = None
+    _unknown_target: str | None = None
+    _aug_rerolled: set[int] = field(default_factory=set)  # thẻ lõi đã quay ở màn chọn lõi hiện tại
+    _aug_seen: float = -1e9  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
     _swap_round: tuple[int, int] | None = None
 
@@ -174,6 +180,7 @@ class InGameBrain:
         self.board_names.clear()
         self.given.clear()
         self._item_half = None
+        self._pending_pair = None
         self._pending_item = None
         self._items_blocked_round = None
         self._swapped.clear()
@@ -216,7 +223,22 @@ class InGameBrain:
         except (KeyError, AttributeError):
             cards = []
         if len(cards) == 3 and titles:
-            idx, why = pick_augment(titles, self.comp, self.augment_names)
+            now = self.clock()
+            if now - self._aug_seen > 20:  # màn chọn lõi mới
+                self._aug_rerolled = set()
+            self._aug_seen = now
+            kind, idx, why = augment_decision(titles, self.comp, self.augment_names, self._aug_rerolled)
+            if kind == "reroll":
+                try:
+                    rx, ry = self.layout.ratio_to_point(self.layout.raw("augment.rerolls")[idx])
+                except KeyError:
+                    kind, idx = "pick", idx
+                else:
+                    self._aug_rerolled.add(idx)
+                    explain.info("Lõi: %s", why)
+                    executor.tap(rx, ry, f"quay lại thẻ lõi {idx + 1}", think=True)
+                    return f"augment_reroll:{idx}"
+                _, idx, why = augment_decision(titles, self.comp, self.augment_names, {0, 1, 2})
             x, y = cards[idx]
             explain.info("Chọn lõi %s", why)
             executor.tap(x, y, f"chọn lõi {titles[idx] or ''} (thẻ {idx + 1})", think=True)
@@ -252,6 +274,7 @@ class InGameBrain:
         if st.enemies == 0:
             self._board_est = max(self._board_est, st.board_units)
         cfg = self._refresh_active(st)
+        self._prune_board_names()
         self._check_pending_buy(st)
         self._check_pending_place(st)
         self._check_pending_spend(st)
@@ -273,6 +296,20 @@ class InGameBrain:
                 executor.tap(*pt, "mở shop")
                 return "open_shop"
 
+        # Nhặt cầu trước các việc khác: linh thú tự chạy trong lúc bot làm việc ở các nhịp sau.
+        if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s:
+            assert self.orbs is not None
+            found = self.orbs.find(image)
+            if found:
+                self._last_orb = now
+                # đi tiếp tới quả gần chỗ vừa nhặt nhất, đỡ chạy qua chạy lại
+                lx, ly = self._last_orb_pt or found[0].center
+                target = min((f.center for f in found), key=lambda c: (c[0] - lx) ** 2 + (c[1] - ly) ** 2)
+                self._last_orb_pt = target
+                executor.tap(*target, f"nhặt quả cầu ({len(found)} quả)")
+                return "pickup_orb"
+            self._last_orb_pt = None
+
         if planning and self.cfg.sell_when_full and st.bench and all(st.bench):
             slot = pick_sell(self.roster, cfg, self.champions, st.bench_stars)
             if slot is not None and (act := self._sell(slot, executor)):
@@ -285,6 +322,9 @@ class InGameBrain:
         if planning and self.cfg.place_units and (act := self._place(st, executor)):
             return act
 
+        if planning and self.cfg.place_units and (act := self._reposition(st, executor)):
+            return act
+
         if planning and self.cfg.swap_upgrades and (act := self._upgrade(st, executor)):
             return act
 
@@ -294,14 +334,6 @@ class InGameBrain:
         if (act := self._spend(st, executor)) is not None:
             return act
 
-        if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s:
-            assert self.orbs is not None
-            found = self.orbs.find(image)
-            if found:
-                self._last_orb = now
-                target = found[0].center
-                executor.tap(*target, f"nhặt quả cầu ({len(found)} quả)")
-                return "pickup_orb"
         return "wait"
 
     def _carousel(self, image: np.ndarray, executor: Executor) -> str:
@@ -509,6 +541,21 @@ class InGameBrain:
         self._buy_blocked = False  # vừa có chỗ trống thật
         return f"place:{slot}->{r},{c}"
 
+    def _prune_board_names(self) -> None:
+        """Đủ 3 bản thì game gộp thành 1 tướng: bỏ các ô thừa trong sổ bàn cờ, để số tướng tối thiểu trên
+        bàn không bị đếm dư (đếm dư thì bot tưởng bàn đã đủ người và không đưa tướng lên nữa)."""
+        for name in {n for n in self.board_names.values() if n != "?"}:
+            owned = self.roster.owned[name]
+            if not owned:
+                continue
+            units = owned // 9 + (owned // 3) % 3 + owned % 3  # số tướng thật (3 sao, 2 sao, 1 sao)
+            on_bench = sum(1 for n in self.roster.bench if n == name)
+            hexes = [h for h, n in self.board_names.items() if n == name]
+            extra = len(hexes) - max(units - on_bench, 1)
+            for h in sorted(hexes, key=lambda h: len(self.given.get(name, [])))[:max(extra, 0)]:
+                del self.board_names[h]
+                self._blocked_hexes.discard(h)
+
     def _pick_place(self, st: GameState) -> tuple[int, tuple[int, int]] | None:
         """(ô hàng chờ, ô bàn cờ): ưu tiên tướng thuộc bài, đặt đúng vị trí `pos` của bài nếu ô còn trống."""
         occupied = [i for i, occ in enumerate(st.bench) if occ]
@@ -527,7 +574,41 @@ class InGameBrain:
             if in_comp:
                 unit = comp.units[self.roster.bench[in_comp[0]]]  # type: ignore[index]
                 return in_comp[0], self._near(unit.pos, unit.role, free)
-        return occupied[0], free[0]
+        # tướng ngoài bài: đứng hàng đầu đỡ đòn cho tướng của bài ở phía sau
+        return occupied[0], self._near(None, "tank", free)
+
+    def _reposition(self, st: GameState, executor: Executor) -> str | None:
+        """Tướng của bài đang đứng sai ô `pos`: kéo về đúng ô (game đổi chỗ nếu ô đó có tướng khác)."""
+        comp = self.comp
+        if comp is None or not self.board_names:
+            return None
+        if st.round != self._moved_round:
+            self._moved_round, self._moved = st.round, set()
+        for hex_, name in list(self.board_names.items()):
+            u = comp.units.get(name)
+            if u is None or u.pos is None or name in self._moved:
+                continue
+            want = (u.pos[0] - 1, u.pos[1] - 1)
+            if want == hex_:
+                continue
+            other = self.board_names.get(want)
+            if other is not None and other in comp.units and comp.units[other].pos == (want[0] + 1, want[1] + 1):
+                continue  # ô đó đã có đúng tướng của nó
+            hexes = self.layout.raw("board.hexes")
+            src = self.layout.ratio_to_point(hexes[hex_[0]][hex_[1]])
+            dst = self.layout.ratio_to_point(hexes[want[0]][want[1]])
+            executor.drag(*src, *dst, f"xếp {name} về ô hàng {want[0] + 1}, cột {want[1] + 1}")
+            explain.info("[%s] Xếp %s về vị trí của bài (hàng %d, cột %d)", st.round_text, name, want[0] + 1, want[1] + 1)
+            self._moved.add(name)
+            del self.board_names[hex_]
+            if other is not None:
+                self.board_names[hex_] = other  # hai tướng đổi chỗ
+            else:
+                self._blocked_hexes.discard(hex_)
+            self.board_names[want] = name
+            self._blocked_hexes.add(want)
+            return f"move:{hex_[0]},{hex_[1]}->{want[0]},{want[1]}"
+        return None
 
     @staticmethod
     def _near(pos: tuple[int, int] | None, role: str, free: list[tuple[int, int]]) -> tuple[int, int]:
@@ -622,6 +703,23 @@ class InGameBrain:
                 self.given.setdefault(unit, []).append(item)
                 explain.info("[%s] Ghép %s cho %s", st.round_text, item, unit)
                 self._item_half = None
+        if self._pending_pair is not None:
+            unit, item, hex_, a, b, ca, cb = self._pending_pair
+            self._pending_pair = None
+            left_a = ca - bench.count(a) if a != b else 0
+            left_b = cb - bench.count(b) if a != b else 0
+            if a == b:
+                left_a = min(ca - bench.count(a), 1)
+                left_b = max(ca - bench.count(a) - 1, 0)
+            if left_a > 0 and left_b > 0:
+                self.given.setdefault(unit, []).append(item)
+                explain.info("[%s] Ghép %s cho %s", st.round_text, item, unit)
+            elif left_a > 0 or left_b > 0:
+                self._item_half = (unit, item, hex_, b if left_a > 0 else a)  # còn thiếu 1 mảnh: kéo nốt
+            else:
+                log.info("Ghép đồ: mảnh không rời bệ, thôi ghép tới vòng sau")
+                self._items_blocked_round = st.round
+                return None
         if self._item_half is not None:
             unit, item, hex_, need = self._item_half
             slot = next((i for i, x in enumerate(bench) if x == need), None)
@@ -651,8 +749,15 @@ class InGameBrain:
             )
         a, b = bench[first], bench[second]
         assert a is not None and b is not None
-        self._item_half = (unit, item, hex_, b)
-        return self._drag_item(first, hex_, a, bench, False, f"mảnh 1 {a} cho {unit} ({item})", executor)
+        # Kéo cả 2 mảnh trong cùng một nhịp cho nhanh. Kéo ô sau trước: nếu bệ đồ dồn lên khi một ô trống
+        # thì ô phía trước vẫn giữ nguyên chỗ.
+        hi, lo = (first, second) if first > second else (second, first)
+        assert self.item_bench is not None
+        dst = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+        for slot in (hi, lo):
+            executor.drag(*self.item_bench.slots()[slot], *dst, f"ghép đồ: {bench[slot]} cho {unit} ({item})")
+        self._pending_pair = (unit, item, hex_, a, b, bench.count(a), bench.count(b))
+        return f"item:{hi}+{lo}->{hex_[0]},{hex_[1]}"
 
     def _give_unknown(self, st: GameState, bench: list[str | None], executor: Executor) -> str | None:
         """Món '?' trên bệ (đồ hoàn chỉnh, ấn, máy nhân bản tướng) để không thì phí: từ giai đoạn 3 đưa cho

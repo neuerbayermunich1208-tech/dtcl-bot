@@ -242,20 +242,37 @@ class FakeBench:
         return [(50, 127 + 68 * i) for i in range(10)]
 
 
-def test_brain_combines_item_on_carry_in_two_drags() -> None:
+def test_brain_combines_item_on_carry_in_one_tick() -> None:
     s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
     b = brain(s, [carry_comp()])
     b.board_names[(3, 3)] = "Jinx"
     b.recipes = RECIPES
     b.item_bench = FakeBench([
         ["bf_sword", "tear", "sparring_gloves", None],
-        ["tear", "sparring_gloves", None, None],  # mảnh 1 đã rời bệ, bệ dồn lên
-        ["tear", None, None, None],
+        ["tear", None, None, None],  # cả 2 mảnh đã rời bệ
     ])  # type: ignore[assignment]
     b._refresh_active(s)
     ex = DryRunExecutor()
-    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
-    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1->3,3"
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:2+0->3,3"  # ô sau kéo trước
+    assert [a[0] for a in ex.actions] == ["drag", "drag"]
+    b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert b.given == {"Jinx": ["Infinity Edge"]}
+
+
+def test_brain_finishes_half_combined_item() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names[(3, 3)] = "Jinx"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([
+        ["bf_sword", "sparring_gloves"],
+        ["bf_sword", None],             # găng đã lên, kiếm kéo trượt
+        [None, None],
+    ])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"  # kéo nốt kiếm
     b(Screen.PLANNING, BLANK, ex, b.layout)
     assert b.given == {"Jinx": ["Infinity Edge"]}
 
@@ -268,8 +285,8 @@ def test_brain_stops_items_when_drag_fails() -> None:
     b.item_bench = FakeBench([["bf_sword", "sparring_gloves"]])  # type: ignore[assignment]
     b._refresh_active(s)
     ex = DryRunExecutor()
-    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
-    assert b(Screen.PLANNING, BLANK, ex, b.layout) != "item:0->3,3"  # mảnh không rời bệ: ngừng tới vòng sau
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"
+    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("item")
     assert b._items_blocked_round == (3, 2)
 
 
@@ -314,6 +331,7 @@ def test_brain_swaps_two_star_onto_board() -> None:
     b = brain(s, [carry_comp()])
     b.roster.bench[0] = "Zoe"
     b.board_names[(3, 0)] = "Vi"   # tướng chính của bài: không bị thay bằng tướng ngoài bài
+    b._moved, b._moved_round = {"Vi"}, (3, 2)  # bỏ qua bước xếp lại vị trí trong test này
     b.board_names[(3, 1)] = "Annie"
     ex = DryRunExecutor()
     assert b(Screen.PLANNING, BLANK, ex, b.layout) == "swap:0->3,1"
@@ -339,11 +357,11 @@ def test_fallback_gives_defensive_item_to_tank_and_offense_to_carry() -> None:
 def test_brain_uses_fallback_when_bench_is_full() -> None:
     s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
     b = brain(s, [carry_comp()])  # Jinx (chủ lực) chưa có
-    b.board_names[(0, 1)] = "Vi"
+    b.board_names[(0, 2)] = "Vi"
     b.recipes = RECIPES
     b.item_bench = FakeBench([["chain_vest", "negatron_cloak", "giants_belt", "recurve_bow", None]])  # type: ignore[assignment]
     b._refresh_active(s)
-    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) == "item:0->0,1"
+    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) == "item:1+0->0,2"
 
 
 def test_brain_holds_items_early_when_few() -> None:
@@ -414,7 +432,7 @@ def test_do_not_sell_two_star_units() -> None:
 def test_unknown_items_go_to_carry_from_stage_three() -> None:
     s = st(round=(3, 3), bench=[False] * 9, board_units=5, level=5)
     b = brain(s, [carry_comp()])
-    b.board_names.update({(0, 1): "Vi", (3, 3): "Jinx"})
+    b.board_names.update({(0, 2): "Vi", (3, 3): "Jinx"})
     b.recipes = RECIPES
     b.item_bench = FakeBench([["?", "?", "?", "?", None], ["?", "?", "?", None, None]])  # type: ignore[assignment]
     b._refresh_active(s)
@@ -429,3 +447,59 @@ def test_no_placing_when_bot_already_filled_board() -> None:
     b = brain(s, [])
     b.board_names.update({(1, 3): "a", (1, 2): "b", (1, 4): "c", (1, 1): "d"})
     assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("place")
+
+
+def test_comp_unit_moves_to_its_position() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=2, level=2)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(1, 3): "Jinx", (3, 3): "Zoe"})
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "move:1,3->3,3"  # Jinx về hàng 4 cột 4, đổi chỗ với Zoe
+    assert b.board_names == {(1, 3): "Zoe", (3, 3): "Jinx"}
+    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("move")
+
+
+def test_orbs_picked_nearest_to_last() -> None:
+    from tftbot.vision.objects import Found, Rect
+
+    class Orbs:
+        def find(self, image: np.ndarray) -> list:
+            return [Found("o", 0.9, Rect(900, 300, 20, 20)), Found("o", 0.9, Rect(420, 300, 20, 20))]
+
+    b = brain(st(round=(2, 1), board_units=5, level=3, gold=0), [])
+    b.orbs = Orbs()  # type: ignore[assignment]
+    b._last_orb_pt = (400, 300)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "pickup_orb"
+    assert ex.actions[0][2:] == (430, 310)
+
+
+def test_merged_units_free_board_slots() -> None:
+    s = st(round=(3, 2), bench=[True] + [False] * 8, board_units=2, level=3)
+    b = brain(s, [])
+    b.roster.owned["Zoe"] = 3  # 2 bản trên bàn + 1 bản mua thêm: game gộp thành 1 tướng 2 sao
+    b.roster.bench[0] = "Vi"
+    b.board_names.update({(0, 3): "Zoe", (0, 2): "Zoe", (0, 4): "Jinx"})
+    b._blocked_hexes.update({(0, 3), (0, 2), (0, 4)})
+    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("place")
+
+
+def test_augment_rerolls_bad_card_once_then_picks() -> None:
+    from tftbot.strategy.comps import augment_decision
+
+    generic = ["Heroic Grab Bag", "Latent Forge"] + [f"g{i}" for i in range(10)] + ["U.R.F"]
+    c = comp("a", Jinx=True)
+    assert augment_decision(["U.R.F", "Jinx Heart", "x"], c, generic, set())[:2] == ("pick", 1)
+    kind, idx, _ = augment_decision(["Heroic Grab Bag", "U.R.F", "zzz"], c, generic, set())
+    assert (kind, idx) == ("reroll", 2)
+    assert augment_decision(["Heroic Grab Bag", "U.R.F", "g0"], c, generic, {2})[:2] == ("reroll", 1)
+    assert augment_decision(["Heroic Grab Bag", "U.R.F", "g0"], c, generic, {1, 2})[:2] == ("pick", 0)
+
+
+def test_brain_taps_reroll_button() -> None:
+    b = brain(st(), [comp("a", "S", Jinx=True)], ["Commerce Core", "Wat", "Commerce Core"])
+    b._refresh_active(st())
+    ex = DryRunExecutor()
+    assert b(Screen.AUGMENT, BLANK, ex, b.layout) == "augment_reroll:1"
+    assert ex.actions[0][2:] == (640, 612)

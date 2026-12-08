@@ -251,3 +251,37 @@ def pick_augment(
         known = ", ".join(t for t in titles if t) or "không đọc được tên"
         return 1, f"không có lõi nào trong danh sách ({known}): chọn thẻ giữa"
     return best[1], best[2]
+
+
+def augment_decision(
+    titles: list[str | None],
+    comp: Comp | None,
+    generic: Iterable[str],
+    rerolled: set[int],
+    good_generic: int = 8,
+) -> tuple[str, int, str]:
+    """Chọn lõi, hoặc quay lại một thẻ chưa hợp: trả về ("pick" | "reroll", vị trí thẻ, lý do).
+
+    Có lõi của bài đang theo thì chọn luôn. Không có thì quay thẻ tệ nhất (tên lạ, hoặc lõi chung xếp sau
+    `good_generic`) mà chưa quay; mỗi thẻ quay tối đa một lần. Hết thẻ để quay thì chọn như `pick_augment`.
+    """
+    generic = list(generic)
+    if comp and any(t in comp.augments for t in titles if t):
+        idx, why = pick_augment(titles, comp, generic)
+        return "pick", idx, why
+    if not any(titles):
+        idx, why = pick_augment(titles, comp, generic)
+        return "pick", idx, why
+
+    def badness(i: int) -> int:
+        t = titles[i]
+        if not t or t not in generic:
+            return 1000
+        return generic.index(t)
+
+    cands = [i for i in range(len(titles)) if i not in rerolled and badness(i) >= good_generic]
+    if cands:
+        i = max(cands, key=badness)
+        return "reroll", i, f"quay thẻ {i + 1} ({titles[i] or 'không đọc được'}): không hợp bài và không nằm trong nhóm lõi mạnh"
+    idx, why = pick_augment(titles, comp, generic)
+    return "pick", idx, why
