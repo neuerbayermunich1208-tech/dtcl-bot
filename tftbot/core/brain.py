@@ -169,6 +169,7 @@ class InGameBrain:
     _stage_logged: tuple | None = None   # (bài, giai đoạn, cấp) đã ghi đội hình mục tiêu vào nhật ký
     _traits_logged: tuple | str = ""     # dòng "hệ đang kích" và "vị trí" gần nhất đã ghi
     _look_round: tuple[int, int] | None = None  # vòng đã hạ shop nhìn quanh sân
+    _missed_logged: set[tuple] = field(default_factory=set)  # (vòng, shop) đã ghi dòng "bỏ lỡ bản lên sao"
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -266,6 +267,7 @@ class InGameBrain:
     def reset(self) -> None:
         """Gọi khi sang trận mới."""
         self.roster.reset()
+        self._forget()
         self._blocked_hexes.clear()
         self._pending_place = None
         self._pending_buy = None
@@ -295,6 +297,7 @@ class InGameBrain:
         self._stage_logged = None
         self._traits_logged = ""
         self._look_round = None
+        self._missed_logged.clear()
         self._occ_hits.clear()
         if self.bench_ref is not None:
             self.bench_ref.reset()
@@ -452,6 +455,7 @@ class InGameBrain:
             if not self._buy_blocked else []
         )
         urgent = [s for s in buys if st.shop[s] in cfg.wanted or self.roster.owned[st.shop[s]] % 3 == 2]
+        self._note_missed_upgrades(st, buys)
         if urgent:
             return self._buy(urgent, st, executor)
 
@@ -530,6 +534,15 @@ class InGameBrain:
 
         if planning and self.cfg.place_units and (act := self._place(st, executor)):
             return act
+
+        # Đang phải roll gấp (cứu máu, cửa sổ roll): bán all in rồi roll ngay sau khi mua và đưa tướng lên bàn. Xếp
+        # lại vị trí, đổi tướng, ghép đồ để sau khi roll xong. Trận thử 14 vòng 4-6 (máu 11): giữa các lần roll bot
+        # chen phát đồ 4 lần liền, mỗi lần 1–3 giây, hết giờ vẫn còn vàng.
+        if self._must_roll(st):
+            if planning and (act := self._all_in_sell(st, cfg, executor)):
+                return act
+            if (act := self._spend(st, executor)) is not None:
+                return act
 
         if planning and self.cfg.place_units and (act := self._reposition(st, executor)):
             return act
@@ -620,7 +633,8 @@ class InGameBrain:
     def _all_in_sell(self, st: GameState, cfg: GameConfig, executor: Executor) -> str | None:
         """Máu ở mức all in (`economy.allin_hp`): bán tướng dự bị 1 sao ở hàng chờ lấy vàng roll.
 
-        Giữ lại: tướng 2 sao, tướng còn thiếu 1 bản là lên sao, tướng của bài chưa có trên bàn (chờ thay lên)."""
+        Giữ lại: tướng 2 sao, tướng chưa rõ tên, tướng còn thiếu 1 bản là lên sao, tướng của bài chưa có trên bàn
+        (chờ thay lên)."""
         hp = self._hp_for_rules(st)
         allin = cfg.economy.allin_hp
         if hp is None or hp <= 0 or hp > allin or not st.bench:
@@ -634,11 +648,12 @@ class InGameBrain:
             star = st.bench_stars[i] if i < len(st.bench_stars) else None
             if star is None or star >= 2:
                 continue  # chưa đọc được sao thì không bán (có thể là tướng 2 sao)
-            if name != "?":
-                if self.roster.owned[name] % 3 == 2:
-                    continue
-                if name in cfg.wanted and name not in on_board:
-                    continue
+            if name == "?":
+                continue  # chưa rõ tên: có thể là tướng của bài, không bán
+            if self.roster.owned[name] % 3 == 2:
+                continue
+            if name in cfg.wanted and name not in on_board:
+                continue
             return self._sell(i, executor, f"máu {hp} <= {allin}: bán tướng dự bị lấy vàng roll all in")
         return None
 
@@ -725,7 +740,39 @@ class InGameBrain:
                 gold -= self.champions[name].cost
             done.append((slot, name))
         self._pending_buy = (*snapshot, done)
+        self._forget("shop.", "ocr_regions.gold")  # ô shop và vàng sắp đổi: nhịp sau đọc lại, không dùng kết quả nhớ
         return "buy:" + "+".join(n for _, n in done)
+
+    def _forget(self, *prefixes: str) -> None:
+        """Bảo bộ đọc màn hình bỏ kết quả OCR đã nhớ của các vùng sắp đổi (xem `GameReader.forget`)."""
+        forget = getattr(self.reader, "forget", None)
+        if forget is not None:
+            forget(*prefixes)
+
+    def _note_missed_upgrades(self, st: GameState, buys: list[int]) -> None:
+        """Shop có bản thứ 3 của một tướng (mua là lên sao) mà nhịp này không mua: ghi một dòng kèm lý do.
+
+        Trận thử 14: roll 27 lần ở 4-5/4-6, hai lần thấy bản thứ 3 của Kayn mà không mua, trong log không có dấu vết
+        nào. Bảng chấm đếm các dòng này (trừ lý do thiếu vàng)."""
+        if not st.shop_open or st.gold is None:
+            return
+        picked = {st.shop[s] for s in buys}
+        missed = [n for n in dict.fromkeys(st.shop) if n and n not in picked and n in self.champions
+                  and self.roster.owned[n] % 3 == 2]
+        key = (st.round, tuple(st.shop))
+        if not missed or key in self._missed_logged:
+            return
+        self._missed_logged.add(key)
+        for name in missed:
+            cost = self.champions[name].cost
+            if st.gold < cost:
+                why = f"thiếu vàng (có {st.gold}, cần {cost})"
+            elif self._buy_blocked:
+                why = "đang tạm ngừng mua vì lần mua trước không ăn"
+            else:
+                why = f"đủ vàng ({st.gold}) nhưng bị luật giữ vàng chặn"
+            explain.info("[%s] Bỏ lỡ bản lên sao %s (đã có %d bản): %s", st.round_text, name,
+                         self.roster.owned[name], why)
 
     def _buy_reason(self, name: str, st: GameState | None = None) -> str:
         comp = self.comp
@@ -913,6 +960,7 @@ class InGameBrain:
         explain.info("[%s] %s: %s", st.round_text, label, why)
         assert st.gold is not None
         self._pending_spend = (kind, st.gold, list(st.shop))
+        self._forget("shop.", "ocr_regions.")  # vàng, cấp, XP, shop sắp đổi: nhịp sau đọc lại từ đầu
         return kind
 
     def _check_pending_spend(self, st: GameState) -> None:
@@ -1168,7 +1216,11 @@ class InGameBrain:
         if not self.traits:
             return None
         comp = self.comp
-        free = [h for h in PLACE_ORDER if h not in self._blocked_hexes and h not in self.board_names]
+        # Sổ bàn có thể thiếu một tướng chưa rõ tên: ô nào có thanh máu của quân mình thì cũng coi là có quân,
+        # kẻo kéo vào đó thành đổi chỗ hai tướng mà sổ lại ghi là chuyển sang ô trống.
+        seen = {self._bar_hex(b.center) for b in st.board_bars}
+        free = [h for h in PLACE_ORDER
+                if h not in self._blocked_hexes and h not in self.board_names and h not in seen]
         for hex_, name in list(self.board_names.items()):
             if name == "?" or name in self._moved:
                 continue

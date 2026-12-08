@@ -38,13 +38,14 @@ def good_game() -> list[str]:
         hp -= 8
         lines.append(f"{P}Máu: {hp}")
         lines.append(f"{E}[{rnd}] Vòng trước thua: chuỗi thua 1")
-    lines += [X + "Chạm roll (vàng 50, cấp 8, vòng 4-2) tại 100,600"] * 15
+    roll = X + "Chạm roll (vàng 50, cấp 8, vòng 4-2) tại 100,600"
+    lines += [roll] * 8
     lines += [E + "[3-2] Ghép Infinity Edge cho Jinx"] * 4
     lines += [E + "[3-2] Ghép tạm Bramble Vest cho Vi: chủ lực chưa lên bàn"]
     lines += [P + "Bệ đồ: 1 món (0 chưa rõ)"]
     lines += [E + "Chọn lõi Glass Cannon: lõi hợp bài"] * 3
-    lines += [E + "[3-2] Mua Jinx: tướng chủ lực của bài Test"] * 5
-    lines += [E + "[3-2] Mua Zoe: tướng lấp cho đủ quân trên bàn"] * 2
+    lines += [roll, E + "[4-2] Mua Jinx: tướng chủ lực của bài Test"] * 5   # roll rồi mua, 5 lần
+    lines += [roll, E + "[4-2] Mua Zoe: tướng lấp cho đủ quân trên bàn"] * 2
     lines += [E + "[5-1] Hệ đang kích trên bàn (8 tướng: Classical 4, Jazz 2, Bodyguard 2)"]
     lines += [E + "[5-1] Vị trí trên bàn: hai hàng đầu: Nasus, Galio | hai hàng sau: Jhin | sai hàng 0"]
     return lines
@@ -100,6 +101,42 @@ def test_wrong_line_and_weak_traits_fail_their_steps() -> None:
     lines += [E + "[5-1] Vị trí trên bàn: hai hàng đầu: Jhin | hai hàng sau: Nasus | sai hàng 2 (Jhin, Nasus)"]
     card = score_game(lines)
     assert card.step_ok(5) is False and card.step_ok(9) is False
+
+
+def test_step_with_ungraded_item_is_not_passed() -> None:
+    """Bước còn mục nhỏ chưa chấm được (log bản cũ) thì để "?", không ghi ĐẠT."""
+    old = [x for x in good_game() if "Vị trí trên bàn" not in x]
+    card = score_game(old)
+    assert by_name(card)["Tướng đứng đúng hàng"].ok is None
+    assert card.step_ok(9) is None and card.steps_passed == 8
+
+
+def test_rolling_without_buying_and_missed_upgrades_fail_buy_step() -> None:
+    """Trận thử 14: roll 27 lần chỉ mua 1 tướng, hai lần bỏ qua bản thứ 3 của Kayn mà bước Mua vẫn ĐẠT."""
+    lines = good_game()
+    lines += [X + "Chạm roll (vàng 40, cấp 7, vòng 4-5) tại 100,600"] * 27
+    lines += [E + "[4-5] Bỏ lỡ bản lên sao Kayn (đã có 2 bản): đủ vàng (40) nhưng bị luật giữ vàng chặn"] * 2
+    lines += [E + "[4-5] Bỏ lỡ bản lên sao Zoe (đã có 2 bản): thiếu vàng (có 0, cần 1)"]
+    c = by_name(score_game(lines))
+    assert c["Roll có mua được tướng"].ok is False and "42 lần roll, 7 lần" in c["Roll có mua được tướng"].detail
+    assert c["Không bỏ lỡ bản lên sao"].ok is False and "2 lần" in c["Không bỏ lỡ bản lên sao"].detail
+    assert score_game(lines).step_ok(1) is False
+
+
+def test_streak_needs_most_fight_rounds() -> None:
+    """Trận thử 13–14: chỉ ghi được 2–3 kết quả trên khoảng 17 vòng thì chưa gọi là biết chuỗi."""
+    lines = [x for x in good_game() if "Vòng trước" not in x] + [E + "[3-2] Vòng trước thua: chuỗi thua 1"] * 3
+    c = by_name(score_game(lines))["Biết chuỗi thắng/thua"]
+    assert c.ok is False and "3 kết quả trên 8 vòng đánh (cần ít nhất 5)" in c.detail
+
+
+def test_roll_speed_reads_time_of_each_action() -> None:
+    lines = [P + "Bộ não: bắt đầu trận mới", state("4-2", 50, 8, 8)]
+    for i in range(8):
+        stamp = f"\ufeff2026-12-08 21:33:{i * 3:02d}.500 [INFO] tftbot.core.executor: "
+        lines.append(stamp + "Chạm roll (vàng 50, cấp 8, vòng 4-2) tại 100,600")
+    c = by_name(score_game(lines))["Mua nhanh lúc roll"]
+    assert c.ok is False and "trung vị 3.0 giây (7 lần đo)" in c.detail
 
 
 def test_split_games_and_score_file(tmp_path) -> None:  # type: ignore[no-untyped-def]

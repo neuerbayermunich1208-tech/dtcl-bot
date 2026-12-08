@@ -96,13 +96,16 @@ class MultiMatcher:
 
 
 class OrbFinder:
-    """Tìm quả cầu đồ rơi (xanh dương, xám, vàng) trên sân."""
+    """Tìm quả cầu đồ rơi (xanh dương, xám) trên sân."""
 
     def __init__(self, layout: Layout, matcher: MultiMatcher | None = None, threshold: float = 0.58) -> None:
         self.layout = layout
         self.matcher = matcher or MultiMatcher()
         self.threshold = threshold
-        # Mọi ảnh mẫu trong thư mục orbs/ đều được dùng: thêm loại ngọc mới (vàng, tím...) chỉ cần thả ảnh vào đó.
+        # Mọi ảnh mẫu trong thư mục orbs/ đều được dùng: thêm loại ngọc mới chỉ cần thả ảnh vào đó. Chỉ thêm mẫu
+        # cắt từ quả ngọc THẬT và đã thử trên ảnh không có ngọc: hai mẫu "ngọc vàng" của bản 84f3bac cắt nhầm từ dãy
+        # vật tròn vàng trên bệ đá mép trái sân nhà (số lượng tăng theo vàng đang giữ, nhiều khả năng là vật báo
+        # vàng lãi của sân, không nhặt được) làm bot báo thừa 12 điểm trên 7 ảnh thật.
         folder = Path(self.matcher.root) / "orbs"
         extra = sorted(f"orbs/{p.name}" for p in folder.glob("*.png")) if folder.is_dir() else []
         names = list(dict.fromkeys([*ORB_TEMPLATES, *extra]))

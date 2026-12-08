@@ -2,7 +2,7 @@
 
 Bảng xếp theo đúng 9 bước cơ bản người chơi nêu (2026-12-08): mua, bán, kiểm tra máu, nâng cấp, hệ/tộc,
 ghép đồ hợp đội hình, ghép đồ tạm giữ máu, bán tướng khi không cần, xếp vị trí theo vai trò. Mỗi bước có
-một hay nhiều mục nhỏ; bước đạt khi mọi mục nhỏ chấm được đều đạt.
+một hay nhiều mục nhỏ; bước đạt khi MỌI mục nhỏ đều chấm được và đạt (còn mục chưa chấm được thì bước để "?").
 
 Mục đích: sau mỗi trận thấy ngay bước cơ bản nào chưa chạy (đọc máu, đủ quân trên bàn, lên cấp, roll,
 tiêu vàng trước khi bị loại, ghép đồ, bán nhầm tướng, chọn lõi), thay vì dò từng lỗi trong log. Chỉ khi
@@ -26,7 +26,7 @@ STATE = re.compile(
     r"(?:.*\| sổ bàn (\d+))?"
 )
 HP = re.compile(r"brain: Máu: (\d+)")
-STAMP = re.compile(r"^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d),(\d{3})")
+STAMP = re.compile(r"(\d\d):(\d\d):(\d\d)[,.](\d{3})")
 TRAITS = re.compile(r"Hệ đang kích trên bàn \((\d+) tướng: (.*)\)")
 LINES = re.compile(r"Vị trí trên bàn: .*\| sai hàng (\d+)")
 STEPS = {
@@ -73,9 +73,12 @@ class Scorecard:
         return [c for c in self.checks if c.ok is False]
 
     def step_ok(self, step: int) -> bool | None:
-        """Một bước đạt khi mọi mục nhỏ chấm được của nó đều đạt; None nếu chưa mục nào chấm được."""
-        graded = [c.ok for c in self.checks if c.step == step and c.ok is not None]
-        return all(graded) if graded else None
+        """Một bước chưa đạt khi có mục nhỏ chưa đạt; đạt khi mọi mục nhỏ đều chấm được và đạt; còn lại là None
+        (còn mục chưa chấm được: chưa đủ căn cứ để nói bước đó đạt)."""
+        marks = [c.ok for c in self.checks if c.step == step]
+        if any(m is False for m in marks):
+            return False
+        return True if marks and all(marks) else None
 
     @property
     def steps_passed(self) -> int:
@@ -125,10 +128,10 @@ def _num(text: str) -> int | None:
 
 def _stamp(line: str) -> float | None:
     """Giây trong ngày của dòng log (đủ để đo khoảng cách giữa hai thao tác gần nhau)."""
-    m = STAMP.match(line)
+    m = STAMP.search(line[:40])
     if not m:
         return None
-    return int(m.group(2)) * 3600 + int(m.group(3)) * 60 + int(m.group(4)) + int(m.group(5)) / 1000
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000
 
 
 def _rt(rnd: Round) -> str:
@@ -153,8 +156,12 @@ def score_game(lines: list[str]) -> Scorecard:
     temp_items = sold_filler = sold_allin = looks = orb_taps = 0
     roll_at: float | None = None
     roll_gaps: list[float] = []
+    roll_open = False          # vừa roll, chưa mua gì từ shop đó
+    rolls_with_buy = 0
+    missed_up = missed_poor = 0
+    new_log = False            # log của bản có ghi hệ/vị trí/bỏ lỡ bản lên sao (từ 84f3bac)
     for line in lines:
-        if "executor: Chạm " in line or "executor: Kéo " in line:
+        if ": Chạm " in line or ": Kéo " in line:
             t = _stamp(line)
             if roll_at is not None and t is not None and 0 <= t - roll_at <= 15:
                 roll_gaps.append(t - roll_at)  # từ lúc bấm roll tới thao tác kế tiếp (mua hoặc roll tiếp)
@@ -183,6 +190,7 @@ def score_game(lines: list[str]) -> Scorecard:
             hp_reads.append((cur, int(m.group(1))))
         elif "Chạm roll (" in line:
             rolls += 1
+            roll_open = True
         elif "Chạm mua XP (" in line:
             xp_buys += 1
         elif "Bấm roll mà vàng không giảm" in line:
@@ -199,12 +207,21 @@ def score_game(lines: list[str]) -> Scorecard:
         elif re.search(r"explain: \[\S+\] Mua ", line):
             buys += 1
             comp_buys += "của bài" in line
+            rolls_with_buy += roll_open
+            roll_open = False
+        elif "Bỏ lỡ bản lên sao" in line:
+            new_log = True
+            if "thiếu vàng" in line:
+                missed_poor += 1
+            else:
+                missed_up += 1
         elif re.search(r"brain: Mua .* không được", line):
             buy_fail += 1
         elif "explain: Bán " in line:
             sold_filler += "tướng lấp vừa được" in line
             sold_allin += "all in" in line
         elif m := TRAITS.search(line):
+            new_log = True
             if cur is not None:
                 text = m.group(2)
                 rounds.setdefault(cur, RoundStats()).traits = 0 if "chưa kích" in text else len(text.split(", "))
@@ -265,8 +282,23 @@ def score_game(lines: list[str]) -> Scorecard:
     if med is not None and len(roll_gaps) >= 5:
         add(Check("Mua nhanh lúc roll", med <= 2.0,
                   f"từ lúc bấm roll tới thao tác kế tiếp: trung vị {med:.1f} giây ({len(roll_gaps)} lần đo)", 1))
+    elif rolls >= 5:
+        add(Check("Mua nhanh lúc roll", None,
+                  f"có {rolls} lần roll nhưng log không có giờ của từng thao tác nên không đo được", 1))
     else:
-        add(Check("Mua nhanh lúc roll", None, "chưa đủ lần roll để đo", 1))
+        add(Check("Mua nhanh lúc roll", None, f"mới roll {rolls} lần, chưa đủ để đo", 1))
+    # Roll là để mua: roll nhiều mà gần như không mua gì là roll bừa hoặc bỏ lỡ tướng (trận thử 14: 27 lần roll ở
+    # 4-5/4-6 chỉ mua 1 tướng, hai lần bỏ qua bản thứ 3 của Kayn).
+    if rolls >= 10:
+        add(Check("Roll có mua được tướng", rolls_with_buy >= 0.25 * rolls,
+                  f"{rolls} lần roll, {rolls_with_buy} lần có mua tướng ngay sau đó", 1))
+    else:
+        add(Check("Roll có mua được tướng", True if played else None, f"mới roll {rolls} lần", 1))
+    if new_log:
+        add(Check("Không bỏ lỡ bản lên sao", missed_up <= 1,
+                  f"{missed_up} lần thấy bản thứ 3 trong shop, đủ vàng mà không mua; {missed_poor} lần vì thiếu vàng", 1))
+    else:
+        add(Check("Không bỏ lỡ bản lên sao", None, "log chưa có dòng 'Bỏ lỡ bản lên sao' (bản cũ)", 1))
 
     # ---- 2. Bán ----
     add(Check("Không bán tướng chưa rõ tên", sold_unknown <= 2, f"bán '?' {sold_unknown} lần trên {sold} lần bán", 2))
@@ -281,7 +313,11 @@ def score_game(lines: list[str]) -> Scorecard:
         ))
     else:
         add(Check("Đọc máu", False, "cả trận không đọc được máu lần nào", 3))
-    add(Check("Biết chuỗi thắng/thua", streak_lines >= 3 if played else None, f"ghi được {streak_lines} kết quả vòng", 3))
+    # Mỗi vòng đánh (trừ vòng đi chợ x-4) phải biết thắng hay thua; cho phép hụt khoảng 40% (vòng đầu, lúc bảng bị che).
+    fights = [r for r in played if r[1] != 4]
+    need_streak = max(3, -(-6 * (len(fights) - 1) // 10))
+    add(Check("Biết chuỗi thắng/thua", streak_lines >= need_streak if played else None,
+              f"ghi được {streak_lines} kết quả trên {len(fights)} vòng đánh (cần ít nhất {need_streak})", 3))
 
     # ---- 4. Nâng cấp lv (và tiêu vàng đúng lúc) ----
     lv_fail, lv_seen = [], []

@@ -111,7 +111,9 @@ item_bench:
 toast: [0.19, 0.655, 0.62, 0.075]
 sell_drop: [0.955, 0.89]
 # Chạm vào đây để hạ bảng shop (bảng shop che nửa trên sân): nền sân bên phải bàn cờ, không có tướng hay nút nào.
-look_tap: [0.84, 0.62]
+# Đo trên 6 ảnh thật 2026-12-08: [0.84, 0.62] chỉ cách dòng cuối bảng người chơi ~40 px (chạm trúng tên là camera sang
+# bàn người khác) và nằm trong bảng thông tin tướng khi bảng đó mở; [0.84, 0.70] là nền nước ở cả 6 ảnh.
+look_tap: [0.84, 0.70]
 
 # Vùng tìm quả cầu đồ rơi trên bàn cờ (bỏ cột bệ đồ bên trái).
 orb_roi: [0.165, 0.10, 0.69, 0.74]   # nới sang hai bên: ngọc hay rơi sát mép trái sân (ảnh thật 2-5, 3-1)

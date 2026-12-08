@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import logging
 import re
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,6 +90,9 @@ def _norm_player(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.replace("l", "i"))
 
 
+CACHE_TTL_S = 3.0  # kết quả OCR đã nhớ của một vùng chỉ dùng lại trong bấy nhiêu giây
+
+
 def same_crop(a: np.ndarray, b: np.ndarray) -> bool:
     """Hai vùng ảnh coi như giống hệt: cùng kích thước và gần như không điểm ảnh nào lệch đáng kể.
     Ngưỡng chặt (0,2% điểm ảnh) để một chữ số đổi cũng bị coi là khác."""
@@ -101,14 +105,20 @@ def same_crop(a: np.ndarray, b: np.ndarray) -> bool:
 class GameReader:
     """Đọc `GameState` từ ảnh màn hình."""
 
-    def __init__(self, layout: Layout, ocr: OcrEngine, champions: dict[str, Champion]) -> None:
+    def __init__(
+        self, layout: Layout, ocr: OcrEngine, champions: dict[str, Champion],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.layout = layout
         self.ocr = ocr
         self.champions = champions
+        self.clock = clock
         self._missing: set[str] = set()
         # Đệm theo ảnh: vùng nào (ô tên shop, vàng, cấp, vòng) giống hệt lần đọc trước thì dùng lại kết quả,
         # không OCR lại. Trận thử 14: mỗi nhịp mất 2–3,5 giây, gần hết là OCR lại những vùng không đổi.
-        self._cache: dict[str, tuple[np.ndarray, object]] = {}
+        # Kết quả chỉ được dùng lại trong CACHE_TTL_S giây (một lần đọc sai không bám mãi), và bộ não gọi `forget`
+        # sau khi mua/roll/mua XP hay khi sang trận mới.
+        self._cache: dict[str, tuple[np.ndarray, object, float]] = {}
 
     def _crop(self, image: np.ndarray, key: str) -> np.ndarray | None:
         try:
@@ -122,12 +132,21 @@ class GameReader:
 
     def _cached(self, key: str, crop: np.ndarray, compute: Callable[[], T]) -> T:
         """Kết quả của `compute` cho vùng `key`; vùng ảnh giống hệt lần trước thì trả lại kết quả cũ."""
+        now = self.clock()
         hit = self._cache.get(key)
-        if hit is not None and same_crop(hit[0], crop):
+        if hit is not None and now - hit[2] <= CACHE_TTL_S and same_crop(hit[0], crop):
             return hit[1]  # type: ignore[return-value]
         value = compute()
-        self._cache[key] = (crop, value)
+        self._cache[key] = (crop, value, now)
         return value
+
+    def forget(self, *prefixes: str) -> None:
+        """Bỏ kết quả đã nhớ của các vùng có khóa bắt đầu bằng một trong `prefixes` (không truyền gì = bỏ hết)."""
+        if not prefixes:
+            self._cache.clear()
+            return
+        for key in [k for k in self._cache if k.startswith(prefixes)]:
+            del self._cache[key]
 
     def _value(self, image: np.ndarray, key: str, parse: Callable[[list[str]], T | None]) -> T | None:
         """Đọc nhanh kiểu một dòng; không ra kết quả hợp lệ thì đọc lại kỹ (có dò vùng chữ)."""

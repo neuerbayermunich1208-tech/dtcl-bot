@@ -350,7 +350,7 @@ def test_things_under_the_open_shop_are_not_orbs() -> None:
     assert step(b) != "pickup_orb"
 
 
-def test_gold_orbs_and_left_edge_are_found_on_real_screen() -> None:
+def test_left_edge_orbs_found_and_gold_markers_ignored_on_real_screen() -> None:
     import cv2
 
     from tftbot.vision.objects import OrbFinder
@@ -362,7 +362,9 @@ def test_gold_orbs_and_left_edge_are_found_on_real_screen() -> None:
     def near(x: int, y: int) -> bool:
         return any(abs(cx - x) <= 14 and abs(cy - y) <= 14 for cx, cy in centers)
 
-    assert near(268, 385) and near(254, 443)   # hai quả vàng sát mép trái
+    # dãy vật tròn vàng trên bệ đá mép trái (số lượng tăng theo vàng đang giữ) là vật báo của sân, không phải ngọc:
+    # bản 84f3bac cắt nhầm chúng làm mẫu "ngọc vàng", trên 7 ảnh thật báo thừa 12 điểm
+    assert not near(268, 385) and not near(254, 443)
     assert near(303, 414) and near(312, 370)   # quả xám và quả xanh sát mép trái (trước đây nằm ngoài vùng tìm)
     assert near(750, 352) and near(1030, 430)
 
@@ -417,3 +419,103 @@ def test_empty_shop_slot_skips_slow_read() -> None:
     img[y:y + h, x:x + w] = 200
     assert reader.read_shop(img) == ["Jhin", None, None, None, None]
     assert ocr.fulls == 0   # ô trống không bị đọc kỹ (mỗi lần ~0,7 giây)
+
+
+# ---- sửa theo kết quả rà code và kiểm trên ảnh thật (sau bản 84f3bac) --------------------------------
+
+def test_remembered_ocr_expires_and_can_be_forgotten() -> None:
+    ocr = CountingOcr()
+    t = [0.0]
+    reader = GameReader(load_layout((1280, 720)), ocr, CHAMPS, clock=lambda: t[0])  # type: ignore[arg-type]
+    img = np.zeros((720, 1280, 3), np.uint8)
+    reader.read(img)
+    first = ocr.lines + ocr.fulls
+    t[0] = 1.0
+    reader.read(img)
+    assert ocr.lines + ocr.fulls == first              # còn mới: dùng lại
+    reader.forget("ocr_regions.gold")
+    reader.read(img)
+    one = ocr.lines + ocr.fulls - first
+    assert one >= 1                                    # chỉ vùng vàng bị đọc lại
+    t[0] = 60.0
+    reader.read(img)
+    assert ocr.lines + ocr.fulls - first - one > one   # quá hạn: đọc lại mọi vùng
+    before = ocr.lines + ocr.fulls
+    reader.forget()
+    reader.read(img)
+    assert ocr.lines + ocr.fulls > before
+
+
+def test_buy_and_roll_forget_remembered_shop_and_gold() -> None:
+    class Reader(FakeReader):
+        def __init__(self, state: GameState) -> None:
+            super().__init__(state)
+            self.forgot: list[tuple[str, ...]] = []
+
+        def forget(self, *prefixes: str) -> None:
+            self.forgot.append(prefixes)
+
+    s = st(gold=10, level=4, round=(2, 2), board_units=4, shop=["Jhin", None, None, None, None])
+    b = brain(s, "classical_jhin")
+    b.reader = Reader(s)  # type: ignore[assignment]
+    assert step(b) == "buy:Jhin"
+    assert ("shop.", "ocr_regions.gold") in b.reader.forgot  # type: ignore[attr-defined]
+
+
+def test_all_in_never_sells_unknown_unit() -> None:
+    s = bench_state(level=8, round=(5, 2), board_units=8, gold=3, bench=[True, True] + [False] * 7)
+    b = brain(s, "ahri_alune", place_units=False)
+    b.hp, b._hp_round = 9, (5, 2)
+    b.reader.state.hp = 9  # type: ignore[attr-defined]
+    b.roster.bench[:2] = ["?", "Bard"]
+    b.roster.owned.update({"Bard": 1})
+    assert step(b) == "sell:1"      # tướng chưa rõ tên có thể là tướng của bài: bán Bard, giữ '?'
+
+
+def test_full_bench_sells_unknown_unit_only_when_read_as_one_star() -> None:
+    from tftbot.strategy.shop import pick_sell
+
+    r = Roster()
+    r.bench[:2] = ["?", "?"]
+    cfg = GameConfig()
+    assert pick_sell(r, cfg, CHAMPS, [None, None] + [None] * 7) is None   # chưa đọc được sao: không bán
+    assert pick_sell(r, cfg, CHAMPS, [None, 1] + [None] * 7) == 1
+
+
+def test_wrong_row_unit_is_not_dragged_onto_a_unit_the_book_missed() -> None:
+    s = st(level=5, round=(3, 1), board_units=5, gold=0)
+    b = brain(s, "classical_jhin")
+    b.board_names.update({(3, 3): "Garen"})                 # Garen (đỡ đòn) đang đứng hàng cuối
+    free_front = [(0, c) for c in range(7)]
+    hexes = b.layout.raw("board.hexes")
+    # sổ bàn không ghi gì ở hàng đầu, nhưng ảnh có thanh máu quân mình ở mọi ô hàng 1 trừ cột 7
+    s.board_bars = []
+    for r, c in free_front[:-1]:
+        x, y = b.layout.ratio_to_point(hexes[r][c])
+        s.board_bars.append(UnitBar((x, y - 45), 1))
+    act = step(b)
+    assert act.startswith("move:3,3->") and act != "move:3,3->0,3"
+    assert act.endswith("->0,6") or act.split("->")[1].startswith("1,")
+
+
+def test_missed_third_copy_is_written_to_the_log(caplog) -> None:  # type: ignore[no-untyped-def]
+    import logging
+
+    s = st(gold=0, level=5, round=(3, 1), board_units=5, shop=["Bard", None, None, None, None])
+    b = brain(s, "classical_jhin")
+    b.roster.owned.update({"Bard": 2})
+    with caplog.at_level(logging.INFO, logger="tftbot.explain"):
+        step(b)
+        step(b)
+    missed = [r.getMessage() for r in caplog.records if "Bỏ lỡ bản lên sao" in r.getMessage()]
+    assert len(missed) == 1 and "Bard" in missed[0] and "thiếu vàng" in missed[0]   # mỗi shop chỉ ghi một lần
+
+
+def test_must_roll_spends_before_items_and_reshuffling() -> None:
+    """Trận thử 14 vòng 4-6 (máu 11): giữa các lần roll bot chen việc xếp đội, phát đồ. Roll gấp thì roll trước."""
+    s = st(gold=40, level=7, round=(4, 6), board_units=7, hp=11)
+    b = brain(s, "classical_jhin")
+    b.hp, b._hp_round = 11, (4, 6)
+    b.board_names.update({(3, 3): "Garen"})                 # Garen đứng sai hàng: việc xếp lại để sau khi roll
+    assert b._must_roll(s)
+    assert step(b) == "roll"
