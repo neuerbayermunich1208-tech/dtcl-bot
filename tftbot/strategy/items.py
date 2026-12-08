@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from tftbot.strategy.comps import Comp
@@ -72,22 +72,59 @@ def unit_key(name: str | None, hex_: tuple[int, int]) -> str:
     return name if name and name != "?" else f"?@{hex_[0]},{hex_[1]}"
 
 
+# Đồ hoàn chỉnh theo vai trò người mang (ghép tạm phải đúng vai: đồ đỡ đòn cho tướng đỡ đòn, đồ sát thương cho tướng
+# gây sát thương). Trận thử 16: bot ghép đồ giáp cho Gnar (Trickshot, đánh xa) đứng hàng cuối.
+TANK_ITEMS = {
+    "Bramble Vest", "Gargoyle Stoneplate", "Sunfire Cape", "Dragon's Claw", "Evenshroud", "Warmog's Armor",
+    "Spirit Visage", "Adaptive Helm", "Protector's Vow", "Steadfast Heart", "Crownguard", "Ionic Spark",
+}
+BRUISER_ITEMS = {"Sterak's Gage", "Titan's Resolve", "Edge of Night", "Bloodthirster", "Hand of Justice"}
+
+
+def item_kind(item: str, a: str = "", b: str = "") -> str:
+    """Vai của món đồ: "tank" (đỡ đòn), "bruiser" (cận chiến vừa đánh vừa chịu đòn) hoặc "damage" (gây sát thương).
+    Món không có trong bảng: cả 2 mảnh là giáp/áo choàng/đai thì là đồ đỡ đòn, còn lại là đồ sát thương."""
+    if item in TANK_ITEMS:
+        return "tank"
+    if item in BRUISER_ITEMS:
+        return "bruiser"
+    if a in DEFENSIVE and b in DEFENSIVE:
+        return "tank"
+    return "damage"
+
+
+# Ai được nhận từng loại đồ tạm, theo hàng đứng của tướng (front = đỡ đòn, melee = cận chiến, back = đánh xa).
+# Không có tướng hợp vai trên bàn thì để đồ trên bệ chờ, không gắn bừa.
+KIND_LINES = {"tank": ("front",), "bruiser": ("melee", "front"), "damage": ("back", "melee")}
+
+
 def plan_fallback(
     bench: list[str | None],
     comp: Comp | None,
     recipes: Mapping[str, tuple[str, str]],
     board: Mapping[tuple[int, int], str],
     given: Mapping[str, list[str]],
+    line: Callable[[str], str] | None = None,
 ) -> tuple[tuple[int, int], str, int, int] | None:
-    """Ghép đồ tạm khi kế hoạch của bài chưa làm được: món nào đủ 2 mảnh thì ghép cho tướng hợp nhất trên bàn.
+    """Ghép đồ tạm khi kế hoạch của bài chưa làm được: món nào đủ 2 mảnh thì ghép cho tướng HỢP VAI nhất trên bàn.
 
-    Đồ thủ (cả 2 mảnh là giáp/áo choàng/đai) cho tướng đỡ đòn: tank của bài, rồi tướng đứng hàng đầu.
-    Đồ công cho tướng chủ lực của bài, rồi tướng khác của bài, rồi tướng đứng hàng sau.
+    Đồ đỡ đòn chỉ cho tướng đỡ đòn (tank của bài, rồi tướng hàng đầu); đồ sát thương chỉ cho tướng gây sát thương
+    (chủ lực của bài, rồi tướng đánh xa/cận chiến không phải tank); đồ cận chiến cho tướng cận chiến hay đỡ đòn.
+    `line(tên)` cho hàng đứng theo vai của tướng; không truyền thì đoán theo ô đang đứng (hai hàng đầu là đỡ đòn).
     Trả về (ô bàn cờ, tên đồ, ô mảnh 1, ô mảnh 2).
     """
     if not board:
         return None
     units = comp.units if comp else {}
+
+    def role_line(h: tuple[int, int]) -> str:
+        name = board[h]
+        u = units.get(name)
+        if u is not None and u.role == "tank":
+            return "front"
+        if line is not None and name and name != "?":
+            return line(name)
+        return "front" if h[0] <= 1 else "back"
 
     def has_room(hex_: tuple[int, int]) -> bool:
         return len(given.get(unit_key(board[hex_], hex_), [])) < MAX_ITEMS
@@ -104,21 +141,24 @@ def plan_fallback(
         second = next((i for i, x in enumerate(bench) if x == b and i != first), None)
         if first is None or second is None:
             continue
-        defensive = a in DEFENSIVE and b in DEFENSIVE
-        mixed = not defensive and (a in DEFENSIVE or b in DEFENSIVE)
+        kind = item_kind(item, a, b)
+        lines = KIND_LINES[kind]
+        fits = [h for h in hexes if role_line(h) in lines]
+        fits = [h for h in fits if item not in given.get(unit_key(board[h], h), [])]
+        if not fits:
+            continue  # không có tướng hợp vai: để món này chờ
 
-        def rank(h: tuple[int, int], defensive: bool = defensive) -> tuple:
+        def rank(h: tuple[int, int], kind: str = kind, lines: tuple[str, ...] = lines) -> tuple:
             u = units.get(board[h])
             role = u.role if u else None
-            if defensive:
-                return (role != "tank", u is None, h[0])          # tank, rồi tướng hàng đầu
-            return (role != "carry", role == "tank", u is None, -h[0])  # chủ lực, tránh tank, rồi hàng sau
+            want = "tank" if kind == "tank" else "carry"
+            return (role != want, u is None, lines.index(role_line(h)),
+                    h[0] if kind != "damage" else -h[0])
 
-        target = min(hexes, key=rank)
-        if item in given.get(unit_key(board[target], target), []):
-            continue
+        target = min(fits, key=rank)
         u = units.get(board[target])
-        key = (not (u and item in u.items), item not in comp_items, mixed, order)
+        # món hợp vai nhất với người nhận trước (vd. tank nhận giáp hơn nhận đồ cận chiến)
+        key = (not (u and item in u.items), item not in comp_items, lines.index(role_line(target)), order)
         if best is None or key < best[0]:
             best = (key, (target, item, first, second))
     return best[1] if best else None

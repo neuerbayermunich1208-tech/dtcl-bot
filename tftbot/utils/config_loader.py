@@ -72,6 +72,7 @@ class FlowConfig(_Strict):
 
     tick_s: float = Field(1.0, gt=0)
     busy_tick_s: float = Field(0.45, gt=0)   # nhịp ngắn ngay sau khi vừa thao tác trong trận (mua, roll, kéo tướng)
+    roll_tick_s: float = Field(0.25, gt=0)   # nhịp ngay sau khi roll: đủ cho thẻ shop mới hiện ra rồi đọc và mua luôn
     timeouts_s: dict[str, float] = Field(
         default_factory=lambda: {
             "lobby": 30, "mode_pick": 20, "mode_select": 30, "accept": 20, "post_game": 30, "game_over": 60, "popup": 20,
@@ -209,6 +210,8 @@ class GameConfig(_Strict):
     reserve_gold: int = Field(0, ge=0)    # luôn giữ lại bấy nhiêu vàng (M4 sẽ tự tính theo lãi)
     place_units: bool = True              # kéo tướng từ hàng chờ lên bàn cờ cho đủ số ô theo cấp
     sell_when_full: bool = True           # hàng chờ đầy thì bán bớt
+    bench_cap: int = Field(6, ge=3, le=9)  # hàng chờ có từ bấy nhiêu tướng thì thôi mua tướng lấp/ngoài bài, bán bớt
+    bench_free_for_holds: int = Field(4, ge=1, le=9)  # tướng giữ chỗ chỉ mua khi hàng chờ còn bấy nhiêu ô trống
     swap_upgrades: bool = True            # M5: tướng 2 sao ở hàng chờ đổi chỗ với tướng 1 sao trên bàn
     player_name: str | None = None        # tên mình trong trận (để đọc máu); null = tự học từ nhãn trên linh thú
     items_hold_max: int = Field(2, ge=0, le=10)  # bệ có từ bấy nhiêu món thì ghép tạm cho tướng đang trên bàn

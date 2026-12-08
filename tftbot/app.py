@@ -145,6 +145,8 @@ def run_bot(
         # Vừa thao tác trong trận (mua, roll, kéo tướng): nhịp kế tiếp tới sớm, không chờ đủ tick_s.
         busy = ev.action not in ("wait", "none") and ev.screen in (Screen.PLANNING, Screen.COMBAT)
         tick = min(cfg.flow.tick_s, cfg.flow.busy_tick_s) if busy else cfg.flow.tick_s
+        if ev.action == "roll":
+            tick = min(tick, cfg.flow.roll_tick_s)
         remaining = tick - (time.monotonic() - tick_start)
         if remaining > 0 and controls.sleep(remaining):
             break

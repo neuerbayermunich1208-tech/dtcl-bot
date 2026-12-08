@@ -94,6 +94,12 @@ class Comp:
             names = list(self.boards[str(near[0])]) if near else []
         return names[: max(level, 0)]
 
+    def board_span(self, name: str) -> int:
+        """Tướng có mặt trong đội hình của bao nhiêu cấp (4–9); tướng của đội hình cuối tính là nhiều cấp."""
+        if name in self.units:
+            return 9
+        return sum(1 for lv in range(4, 10) if name in self.board_for(lv))
+
     def stage_names(self, stage: str) -> list[str]:
         """Mọi tướng của một giai đoạn (đội hình ghi theo tên giai đoạn lẫn theo cấp)."""
         names = list(self.boards.get(stage) or ())
@@ -119,7 +125,10 @@ class Comp:
         if level is None:
             groups = (self.stage_names("early"), self.stage_names("mid")) if stage <= 3 else ()
         elif level < 8:
-            groups = (self.board_for(level), self.board_for(level + 1))
+            # Đội hình cấp sau: chỉ lấy tướng còn dùng lâu (có ở từ 2 cấp trở lên). Trận thử 16: đội hình mỗi cấp của
+            # Ahri Alune gần như khác hẳn nhau, bot ôm tướng của 2–3 đội hình cùng lúc nên hàng chờ đầy 9/9 ở 2-3.
+            later = [n for n in self.board_for(level + 1) if self.board_span(n) >= 2]
+            groups = (self.board_for(level), later)
         else:
             groups = ()
         for group in groups:

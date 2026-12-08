@@ -150,7 +150,9 @@ def test_wanted_follows_current_and_next_level_only() -> None:
     # bài chỉ ghi đội hình theo tên giai đoạn (early/mid) vẫn dùng được
     ziggs = next(c for c in repo_comps() if c.key == "ziggs_reroll")
     assert ziggs.board_for(4) == ["Ziggs", "Kobuko", "Lulu", "Tristana"]
-    assert "Elise" in ziggs.wanted(2, 4) and "Elise" not in ziggs.wanted(4, 8)
+    assert "Elise" in ziggs.wanted(2, 5) and "Elise" not in ziggs.wanted(4, 8)
+    # tướng chỉ dùng ở đúng một cấp (Elise ở cấp 5) không được ôm trước từ cấp 4
+    assert "Elise" not in ziggs.wanted(3, 4) and "Seraphine" in ziggs.wanted(3, 5)
 
 
 def test_comp_level_plans_come_from_meta_page() -> None:
@@ -547,11 +549,13 @@ def test_third_copy_is_bought_even_while_buying_is_paused() -> None:
     b.roster.bench[:] = ["Bard", "Bard"] + ["Zoe"] * 7
     b.roster.owned.update({"Bard": 2, "Zoe": 7})
     b._buy_blocked, b._buy_blocked_round = True, (3, 5)
+    b._buy_blocked_at, b._buy_blocked_view = b.tick[0] + 2.0, (20, 0)  # type: ignore[attr-defined]
     assert step(b) == "buy:Bard"
     # lần mua đó lại hụt (sổ ghi sai): không bấm lại tướng đó trong vòng này
     b._pending_buy = None
     b.roster.owned["Bard"] = 2
     b._buy_blocked, b._buy_blocked_round = True, (3, 5)
+    b._buy_blocked_at, b._buy_blocked_view = b.tick[0] + 2.0, (20, 0)  # type: ignore[attr-defined]
     assert not step(b).startswith("buy")
 
 
@@ -569,3 +573,88 @@ def test_third_copy_frees_a_bench_slot_for_the_next_buy() -> None:
     r2.bench[:8] = ["Zoe"] * 8
     r2.owned.update({"Zoe": 8})
     assert plan_buys(s, r2, cfg, CHAMPS) == []          # không có bản gộp: vẫn chừa 1 ô trống như cũ
+
+
+# ---- trận thử 16: hàng chờ đầy, đồ tạm sai vai, bàn/hàng chờ đọc ra 0 lúc chuyển cảnh -------------------------------
+
+def test_holds_and_fillers_stop_when_bench_is_crowded() -> None:
+    """Hàng chờ 6/9: không mua tướng giữ chỗ hay tướng lấp nữa; tướng của đội hình cấp hiện tại vẫn mua."""
+    ahri = next(c for c in repo_comps() if c.key == "ahri_alune")
+    s = st(gold=30, level=4, round=(2, 2), board_units=4, bench=[True] * 6 + [False] * 3,
+           shop=["Ziggs", "Lux", ahri.board_for(4)[0], None, None])
+    b = brain(s, "ahri_alune")
+    b.roster.bench[:6] = ["Kennen", "Elise", "Varus", "Kayn", "Sett", "Taric"]
+    b.roster.owned.update({n: 1 for n in b.roster.bench[:6]})
+    act = step(b)
+    assert act == f"buy:{ahri.board_for(4)[0]}"          # Ziggs, Lux (giữ chỗ) bị bỏ qua
+
+
+def test_full_bench_sells_a_spare_and_buys_comp_unit_in_one_tick() -> None:
+    s = bench_state(gold=10, level=7, round=(4, 2), board_units=7, bench=[True] * 9, shop=[None, "Ahri", None, None, None])
+    b = brain(s, "ahri_alune", place_units=False)
+    b.roster.bench[:] = ["Kennen", "Varus", "Elise", "Kayn", "Zoe", "Lux", "Olaf", "Sett", "Gnar"]
+    b.roster.owned.update({n: 1 for n in b.roster.bench})
+    ex = DryRunExecutor()
+    act = step(b, ex)
+    assert act == "sell+buy:Ahri"
+    kinds = [a[0] for a in ex.actions]
+    assert kinds == ["drag", "tap"] and "bán Kennen" in ex.actions[0][1] and "mua Ahri" in ex.actions[1][1]
+
+
+def test_transition_frame_does_not_trigger_filler_buys() -> None:
+    """Hết giờ chuẩn bị, thanh máu ẩn: đọc ra bàn 0, hàng chờ 0/9 mà shop vẫn mở. Không được mua tướng lấp."""
+    s = st(gold=30, level=4, round=(2, 3), board_units=4, bench=[True] * 8 + [False],
+           shop=["Kennen", "Varus", "Yunara", None, None])
+    b = brain(s, "ahri_alune")
+    b.roster.bench[:8] = ["Gnar", "Ziggs", "Ziggs", "Lux", "Neeko", "Zoe", "Taric", "Sett"]
+    b.board_names.update({(0, 1): "Olaf", (0, 3): "Annie", (3, 2): "Karthus", (3, 4): "Gnar"})
+    b._board_est = 4
+    b.reader.state = st(gold=30, level=4, round=(2, 3), board_units=0, bench=[False] * 9,  # type: ignore[attr-defined]
+                        shop=["Kennen", "Varus", "Yunara", None, None])
+    assert not step(b).startswith("buy")
+
+
+def test_temporary_items_follow_the_role_of_the_holder() -> None:
+    from tftbot.strategy.items import load_recipes, plan_fallback
+
+    recipes = load_recipes(load_yaml("data/items.yaml"))
+    line = TRAITS.line
+    board = {(3, 2): "Gnar", (3, 4): "Zoe"}                   # chỉ có tướng đánh xa trên bàn
+    assert plan_fallback(["chain_vest", "negatron_cloak"], None, recipes, board, {}, line) is None   # giáp: để chờ
+    board[(0, 3)] = "Taric"                                    # có tướng đỡ đòn
+    hex_, item, _, _ = plan_fallback(["chain_vest", "negatron_cloak"], None, recipes, board, {}, line)  # type: ignore[misc]
+    assert hex_ == (0, 3) and item == "Gargoyle Stoneplate"
+    hex_, item, _, _ = plan_fallback(["bf_sword", "sparring_gloves"], None, recipes, board, {}, line)  # type: ignore[misc]
+    assert board[hex_] in ("Gnar", "Zoe") and item == "Infinity Edge"   # đồ sát thương: không cho Taric
+
+
+def test_magnet_removes_items_given_to_the_wrong_role() -> None:
+    from tftbot.strategy.items import load_recipes
+
+    class Bench:
+        def read(self, image: np.ndarray) -> list:
+            return ["magnetic_remover", None, None, None, None, None, None, None, None, None]
+
+        def slots(self) -> list:
+            return [(50, 127)] * 10
+
+    s = st(gold=0, level=4, round=(2, 5), board_units=4)
+    b = brain(s, "ahri_alune", place_units=False)
+    b.recipes = load_recipes(load_yaml("data/items.yaml"))
+    b.item_bench = Bench()  # type: ignore[assignment]
+    b.board_names.update({(3, 2): "Gnar", (0, 3): "Taric"})
+    b._moved = {"Gnar", "Taric"}
+    b.given["Gnar"] = ["Gargoyle Stoneplate"]
+    ex = DryRunExecutor()
+    assert step(b, ex) == "remove:3,2"
+    assert "tháo đồ sai vai của Gnar" in ex.actions[-1][1] and "Gnar" not in b.given
+
+
+def test_buy_pause_lasts_seconds_not_the_whole_round() -> None:
+    """Trận thử 16: sau mỗi lần mua hụt bot ngừng mua cả vòng, tướng của bài nằm trong shop 24 giây."""
+    s = st(gold=20, level=4, round=(2, 3), board_units=4, shop=["Jhin", None, None, None, None])
+    b = brain(s, "classical_jhin")
+    b._buy_blocked, b._buy_blocked_round = True, (2, 3)
+    b._buy_blocked_at, b._buy_blocked_view = b.tick[0], (20, 9)  # type: ignore[attr-defined]
+    assert step(b, dt=1.0) != "buy:Jhin"           # còn trong thời gian tạm ngừng
+    assert step(b, dt=2.5) == "buy:Jhin"           # quá 3 giây: mua lại, không chờ sang vòng sau
