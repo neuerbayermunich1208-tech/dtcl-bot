@@ -260,6 +260,7 @@ class InGameBrain:
                 elif comp.profile in eco.profiles and comp.profile != eco.profile:
                     eco = eco.model_copy(update={"profile": comp.profile})
                 key_units = [u.name for u in comp.units.values() if u.core or u.role == "carry"]
+                log.info("Chủ lực của bài %s: %s", comp.name, ", ".join(key_units))  # bảng chấm đọc dòng này
                 self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco, "three_star": comp.star3,
                                                           "key_units": key_units})
         return self.active

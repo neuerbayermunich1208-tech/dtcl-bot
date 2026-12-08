@@ -36,6 +36,9 @@ STEPS = {
     9: "Xếp vị trí theo vai trò",
 }
 BENCH_ITEMS = re.compile(r"Bệ đồ: (\d+) món")
+KEY_UNITS = re.compile(r"Chủ lực của bài .*?: (.+)$")
+SHOP_NAMES = re.compile(r"\| shop: (.+)$")
+UNITS_LINE = re.compile(r"Quân: bàn (.*) \| chờ (.*)$")
 # cấp tối thiểu nên có khi kết thúc vòng (mốc lỏng, đúng cho mọi hồ sơ kể cả bài reroll)
 LEVEL_MIN: dict[Round, int] = {(2, 5): 4, (3, 2): 5, (4, 2): 7, (5, 1): 8}
 
@@ -163,9 +166,33 @@ def score_game(lines: list[str]) -> Scorecard:
     orb_sweeps: list[float] = []   # giây cho mỗi lượt nhặt hết cầu
     orb_left = 0                   # lượt nhặt dừng giữa chừng vẫn còn cầu
     hunt: dict[str, int] = {}      # tướng săn 3 sao -> số bản cao nhất đã có
+    key_units: set[str] = set()    # chủ lực / tướng chính của bài (dòng "Chủ lực của bài ...")
+    key_seen: dict[tuple, int] = {}   # (vòng, tướng) -> vàng lúc thấy trong shop
+    key_bought: dict[str, int] = {}   # tướng -> số bản đã mua
+    key_bought_round: set[tuple] = set()
+    carry_benched: set[tuple] = set()  # (vòng, tướng): chủ lực nằm hàng chờ mà không có trên bàn
     three_done: list[str] = []
     new_log = False            # log của bản có ghi hệ/vị trí/bỏ lỡ bản lên sao (từ 84f3bac)
     for line in lines:
+        if m := KEY_UNITS.search(line):
+            key_units = {n.strip() for n in m.group(1).split(",") if n.strip()}
+        if key_units and cur is not None:
+            if (m := STATE.search(line)) and (sm := SHOP_NAMES.search(line)) and sm.group(1) != "đóng":
+                gold_now = _num(m.group(2))
+                here = _round(m.group(1)) or cur
+                for n in (x.strip() for x in sm.group(1).split(",")):
+                    if n in key_units and gold_now is not None and key_bought.get(n, 0) < 3:
+                        key_seen[(here, n)] = max(key_seen.get((here, n), 0), gold_now)
+            elif m := re.search(r"\[(\S+)\] Mua (.+?):", line):
+                n = m.group(2)
+                key_bought[n] = key_bought.get(n, 0) + 1
+                key_bought_round.add((_round(m.group(1)) or cur, n))
+            elif (m := UNITS_LINE.search(line)) and cur[0] >= 2:
+                board_n = {x.strip() for x in m.group(1).split(",")}
+                for n in (x.strip() for x in m.group(2).split(",")):
+                    if n in key_units and n not in board_n:
+                        carry_benched.add((cur, n))
+                carry_benched -= {(cur, n) for n in board_n}
         if m := re.search(r"săn 3 sao (.+?): có (\d+)/9 bản", line):
             hunt[m.group(1)] = max(hunt.get(m.group(1), 0), int(m.group(2)))
         if ": Chạm " in line or ": Kéo " in line:
@@ -327,6 +354,17 @@ def score_game(lines: list[str]) -> Scorecard:
         add(Check("Lên 3 sao", bool(three_done),
                   (f"lên 3 sao: {', '.join(three_done)}" if three_done else "chưa lên 3 sao tướng nào")
                   + (f"; số bản gom được: {best}" if best else ""), 0))
+
+    if key_units:
+        # thấy chủ lực trong shop với từ 5 vàng (đủ mua mọi tướng tới 5 vàng) mà cả vòng không mua bản nào
+        missed_key = sorted({(r, n) for (r, n), g in key_seen.items() if g >= 5 and (r, n) not in key_bought_round})
+        add(Check("Mua chủ lực", not missed_key,
+                  f"{len(missed_key)} vòng thấy chủ lực trong shop, đủ vàng mà không mua"
+                  + (": " + ", ".join(f"{n} ({_rt(r)})" for r, n in missed_key[:5]) if missed_key else ""), 1))
+        benched = sorted(carry_benched)
+        add(Check("Chủ lực trên bàn", len(benched) <= 1,
+                  f"{len(benched)} vòng chủ lực nằm hàng chờ mà không có trên bàn"
+                  + (": " + ", ".join(f"{n} ({_rt(r)})" for r, n in benched[:5]) if benched else ""), 9))
 
     # ---- 2. Bán ----
     add(Check("Không bán tướng chưa rõ tên", sold_unknown <= 2, f"bán '?' {sold_unknown} lần trên {sold} lần bán", 2))

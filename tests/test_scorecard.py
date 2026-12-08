@@ -190,3 +190,20 @@ def test_three_star_hunt_reported() -> None:
     assert c.ok is False and "Ziggs 7/9" in c.detail and c.step == 0
     lines.append(E + "[3-5] Lên 3 sao Ziggs (đủ 9 bản)")
     assert by_name(score_game(lines))["Lên 3 sao"].ok is True
+
+
+def test_missed_carry_and_carry_left_on_bench_fail() -> None:
+    """Trận thử 17: Jhin trong shop 14 giây với 40 vàng không mua; Mel mua rồi nằm hàng chờ tới hết trận."""
+    def shop_state(rnd: str, gold: int, shop: str) -> str:
+        return state(rnd, gold, 8, 8).replace("shop: đóng", f"shop: {shop}")
+
+    lines = good_game()
+    c = by_name(score_game(lines))
+    assert "Mua chủ lực" not in c                       # log cũ chưa có dòng chủ lực: không chấm
+    lines = [lines[0], P + "Chủ lực của bài Classical Jhin: Jhin, Thresh, Mel", *lines[1:]]
+    lines += [shop_state("4-6", 40, "Jhin, Leona, Kai'Sa, Yone, Amumu")] * 3
+    lines += [shop_state("4-7", 45, "Mel, -, -, -, -"), E + "[4-7] Mua Mel: tướng chủ lực của bài Classical Jhin"]
+    lines += [P + "Quân: bàn Galio, Thresh | chờ Mel", state("5-2", 4, 8, 8), P + "Quân: bàn Galio, Thresh | chờ Mel, Zoe"]
+    c = by_name(score_game(lines))
+    assert c["Mua chủ lực"].ok is False and "Jhin (4-6)" in c["Mua chủ lực"].detail
+    assert c["Chủ lực trên bàn"].ok is False and "Mel" in c["Chủ lực trên bàn"].detail
