@@ -132,7 +132,7 @@ def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
     images = []
     if args.image:
         # PowerShell/cmd không tự mở rộng dấu *, nên tự mở rộng ở đây.
-        paths = [p for pat in args.image for p in (sorted(glob.glob(pat)) or [pat])]
+        paths = [p for pat in args.image for p in (sorted(glob.glob(pat, recursive=True)) or [pat])]
         for path in paths:
             img = cv2.imread(path)
             if img is None:

@@ -72,7 +72,7 @@ class FlowConfig(_Strict):
     tick_s: float = Field(1.0, gt=0)
     timeouts_s: dict[str, float] = Field(
         default_factory=lambda: {
-            "lobby": 30, "mode_select": 30, "accept": 20, "post_game": 30, "game_over": 60, "popup": 20,
+            "lobby": 30, "mode_pick": 20, "mode_select": 30, "accept": 20, "post_game": 30, "game_over": 60, "popup": 20,
             "queue": 600, "loading": 240, "carousel": 90, "planning": 120, "combat": 180, "augment": 60,
         }
     )

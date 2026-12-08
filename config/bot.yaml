@@ -62,6 +62,7 @@ flow:
   max_escapes: 4                # số lần thử thoát kẹt trước khi dừng hẳn
   timeouts_s:
     lobby: 30
+    mode_pick: 20
     mode_select: 30
     accept: 20
     post_game: 30
