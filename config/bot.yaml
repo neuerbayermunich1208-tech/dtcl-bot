@@ -90,6 +90,48 @@ game:
   carousel: true                # vòng đi chợ: chạy tới tướng mang đồ cần nhất
   orb_interval_s: 3.0
   open_shop_interval_s: 4.0
+  # Kinh tế (M4): lên cấp theo mốc vòng, giữ vàng ăn lãi, roll đúng lúc.
+  economy:
+    enabled: true
+    profile: fast8              # hồ sơ đang dùng (M5: mỗi đội hình ghi tên hồ sơ của nó)
+    profiles:
+      # Mỗi hồ sơ: level_plan (từ vòng này nên đạt cấp này), roll_down (từ vòng này tới hết giai đoạn đó
+      # roll tới khi còn bấy nhiêu vàng, một lần mỗi trận), roll_force_after (quá bấy nhiêu vòng mà chưa đủ
+      # cấp thì roll luôn), late_roll_level (từ cấp này roll phần vàng trên late_keep_gold), slow_roll
+      # (từ start tới trước end, roll phần vàng trên keep).
+      fast8:                    # lên 8 ở 4-2 rồi roll tìm đội hình (đội hình tướng 4 vàng)
+        level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "4-1": 7, "4-2": 8, "5-5": 9}
+        roll_down: {"4-2": 20}  # đủ cấp 8 thì roll; tới 4-5 vẫn chưa đủ cấp thì roll luôn
+        roll_force_after: 3     # 4-2 + 3 vòng = 4-5
+        late_roll_level: 8
+      fast9:                    # giữ vàng ở cấp 8, lên 9 ở 5-1 rồi mới roll (đội hình tướng 5 vàng)
+        level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "4-1": 7, "4-2": 8, "5-1": 9}
+        roll_down: {"5-1": 20}
+        late_roll_level: 9
+      reroll_5:                 # reroll tướng 1 vàng: dừng cấp 5, slow roll 3-1 tới 4-1, rồi lên cấp nhanh
+        level_plan: {"2-1": 4, "2-5": 5, "4-1": 7, "4-2": 8, "5-5": 9}
+        roll_down: {}
+        slow_roll: {start: "3-1", end: "4-1", keep: 50}
+      reroll_6:                 # reroll tướng 2 vàng: lên 6 ở 3-1, slow roll tới 4-1, rồi lên 7/8
+        level_plan: {"2-1": 4, "2-5": 5, "3-1": 6, "4-1": 7, "4-5": 8, "5-5": 9}
+        roll_down: {}
+        slow_roll: {start: "3-1", end: "4-1", keep: 50}
+      reroll_7:                 # reroll tướng 3 vàng: lên 7 ở 3-5, slow roll phần trên 50
+        level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-5": 8, "5-5": 9}
+        roll_down: {}
+        slow_roll: {start: "3-5", keep: 50}
+    interest_cap: 50            # giữ tối đa 50 vàng để ăn lãi 5
+    excess_buffer: 4            # dư hơn 50 + 4 vàng thì tiêu phần dư (mua XP, đủ cấp thì roll)
+    max_level: 9
+    late_keep_gold: 30
+    xp_keep_gold: 0
+    xp_cost: 4
+    roll_cost: 2
+    # Luật máu, mọi hồ sơ (chưa đọc được máu thì bỏ qua):
+    panic_hp: 30                # máu <= 30 thì roll xuống còn 10 vàng để cứu máu
+    panic_keep: 10
+    low_hp: 50                  # máu <= 50 thì không giữ 50 vàng nữa, roll xuống còn 30
+    low_hp_keep: 30
 
 hotkeys:
   pause: F8                     # tạm dừng / chạy tiếp

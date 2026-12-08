@@ -7,11 +7,15 @@ chỉ số tương ứng là None, bot vẫn chạy tiếp.
 
 from __future__ import annotations
 
+import difflib
 import logging
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, TypeVar
 
+import cv2
 import numpy as np
 
 from tftbot.utils.config_loader import load_yaml
@@ -69,6 +73,18 @@ class GameState:
             f"vòng {self.round_text} | vàng {self.gold} | cấp {self.level} | xp {self.xp} | máu {self.hp} | "
             f"bàn {self.board_units} | địch {self.enemies} | chờ {bench}/{len(self.bench)} | shop: {shop}"
         )
+
+
+# Số XP cần để lên cấp tiếp → cấp hiện tại (đo trên máy thật 2026-12-08: 2/6/10/20/36/60;
+# 68 và 68+ của cấp 8, 9 theo luật mùa hiện tại, chưa thấy tận mắt).
+XP_NEED_TO_LEVEL: dict[int, int] = {2: 2, 6: 3, 10: 4, 20: 5, 36: 6, 60: 7, 68: 8, 84: 9}
+
+
+def _norm_player(name: str) -> str:
+    """Chuẩn hóa tên người chơi để so: bỏ dấu tiếng Việt, khoảng trắng, ký hiệu (OCR hay rớt dấu)."""
+    text = unicodedata.normalize("NFD", name.lower()).replace("đ", "d")
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^a-z0-9]", "", text.replace("l", "i"))
 
 
 class GameReader:
@@ -138,20 +154,80 @@ class GameReader:
         s = self.layout.scale
         return len(green_bars(image, band, round(25 * s))), len(red_bars(image, band, round(12 * s)))
 
+    # ---- máu của mình -----------------------------------------------------------------------
+    #
+    # Máu nằm trong bảng người chơi bên phải, bảng xếp theo máu nên dòng của mình đổi chỗ.
+    # Cách làm: (1) học tên mình từ nhãn trên đầu linh thú của mình ở bàn nhà (chữ trắng ngay
+    # trên thanh xanh dương nhạt); (2) đọc cả bảng, tìm dòng có tên đó, lấy số ngay bên dưới.
+
+    def find_own_name(self, image: np.ndarray) -> str | None:
+        """Đọc tên mình trên đầu linh thú (chỉ dùng lúc chuẩn bị ở bàn nhà)."""
+        s = self.layout.scale
+        h = image.shape[0]
+        hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        # Thanh dưới tên linh thú đổi màu trong trận (thấy xanh dương nhạt, vàng, tím trên máy thật),
+        # nên nhận mọi màu đậm trừ xanh lá và đỏ (màu thanh máu tướng). Thanh mana xanh của tướng
+        # cũng lọt qua nhưng phía trên nó không có chữ, nên bước OCR loại đi.
+        sat = cv2.inRange(hsv, (0, 110, 150), (180, 230, 255))
+        not_unit = cv2.bitwise_not(cv2.inRange(hsv, (40, 0, 0), (80, 255, 255)) | cv2.inRange(hsv, (0, 0, 0), (10, 255, 255))
+                                   | cv2.inRange(hsv, (170, 0, 0), (180, 255, 255)))
+        mask = sat & not_unit
+        n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        for i in range(1, n):
+            x, y, w, bh, area = stats[i]
+            # Thanh linh thú cao ~8 px (thanh mana tướng chỉ 3–4 px) và có ô số cấp tối màu ngay bên trái.
+            if not (30 * s <= w <= 120 * s and 6 * s <= bh <= 10 * s and area >= 0.7 * w * bh and y > 0.28 * h):
+                continue
+            box = image[y : y + bh, max(int(x - 14 * s), 0) : max(int(x - 3 * s), 0)]
+            if box.size == 0 or float(box.mean()) > 90:
+                continue
+            if x > 0.55 * image.shape[1]:
+                continue  # linh thú đối thủ (khi đánh sân khách) đứng bên phải
+            x0, y0 = max(int(x - 90 * s), 0), max(int(y - 34 * s), 0)
+            crop = image[y0 : int(y - 6 * s), x0 : int(x + w + 70 * s)]
+            if crop.size == 0:
+                continue
+            for t in self.ocr.read(prepare_crop(crop)):
+                name = t.text.strip()
+                if t.score >= 0.9 and len(re.sub(r"\W", "", name)) >= 3 and re.search(r"[^\W\d_]", name):
+                    return name
+        return None
+
+    def read_hp(self, image: np.ndarray, own_name: str) -> int | None:
+        """Máu của mình trong bảng người chơi (None nếu bảng bị shop che hoặc không thấy tên)."""
+        try:
+            rect = self.layout.rect("player_list")
+        except KeyError:
+            return None
+        texts = self.ocr.read(prepare_crop(rect.crop(image), 1.5, 4))
+        target = _norm_player(own_name)
+        rows = [t for t in texts if difflib.SequenceMatcher(None, _norm_player(t.text), target).ratio() >= 0.8]
+        if not rows:
+            return None
+        row = max(rows, key=lambda t: difflib.SequenceMatcher(None, _norm_player(t.text), target).ratio())
+        gap = 60 * self.layout.scale  # khoảng cách tên → số máu (ảnh đã phóng 1.5 lần: ~31 px)
+        below = [t for t in texts if 8 <= t.center[1] - row.center[1] <= gap and t is not row]
+        below.sort(key=lambda t: t.center[1] - row.center[1])
+        for t in below:
+            hp = parse_int([t.text], 0, 100)
+            if hp is not None:
+                return hp
+        return None
+
     def read(self, image: np.ndarray, with_shop: bool = True) -> GameState:
         """Đọc mọi chỉ số có vùng trong layout."""
         st = GameState()
         st.gold = self._value(image, "ocr_regions.gold", lambda t: parse_int(t, 0, 999))
         st.level = self._value(image, "ocr_regions.level", lambda t: parse_int(t, 1, 11))
         st.xp = self._value(image, "ocr_regions.xp", parse_xp)
+        # Số cấp nhỏ, OCR hay đọc nhầm (thấy thật: cấp 7 đọc thành 1). Số XP cần để lên cấp thì
+        # rõ hơn và ứng với đúng một cấp, nên ưu tiên suy cấp từ đó.
+        if st.xp and st.xp[1] in XP_NEED_TO_LEVEL:
+            st.level = XP_NEED_TO_LEVEL[st.xp[1]]
         st.round = self._value(image, "ocr_regions.round", parse_round)
         if with_shop:
             st.shop = self.read_shop(image)
             st.shop_open = any(st.shop)
         st.bench = self.read_bench(image)
         st.board_units, st.enemies = self.count_board(image)
-        # Ô máu của mình chỉ cố định khi đang giao tranh và shop đóng; lúc khác chỗ đó là dòng
-        # của người chơi khác trong bảng xếp hạng, đọc vào sẽ sai.
-        if st.enemies > 0 and not st.shop_open:
-            st.hp = self._value(image, "ocr_regions.hp", lambda t: parse_int(t, 0, 100))
-        return st
+        return st  # máu đọc riêng bằng read_hp (chậm ~1 giây nên bộ não chỉ đọc thưa)

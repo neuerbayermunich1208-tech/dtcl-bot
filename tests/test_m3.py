@@ -12,7 +12,13 @@ import pytest
 from tftbot.core.brain import InGameBrain, load_items
 from tftbot.core.executor import DryRunExecutor
 from tftbot.strategy.shop import UNKNOWN, Roster, pick_sell, plan_buys
-from tftbot.utils.config_loader import GameConfig
+from tftbot.utils.config_loader import EconomyConfig, GameConfig as _GameConfig
+
+
+def GameConfig(**kw: object) -> _GameConfig:  # noqa: N802 - M3 test luật mua khi chưa có kinh tế (M4)
+    kw.setdefault("economy", EconomyConfig(enabled=False))
+    return _GameConfig(**kw)  # type: ignore[arg-type]
+
 from tftbot.vision.game_reader import Champion, GameReader, GameState, load_champions
 from tftbot.vision.layout import Rect, load_layout
 from tftbot.vision.objects import CarouselScanner, Found, OrbFinder, non_max_suppression
@@ -160,6 +166,12 @@ class FakeReader:
 
     def read(self, image: np.ndarray, with_shop: bool = True) -> GameState:
         return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+
+    def find_own_name(self, image: np.ndarray) -> str | None:
+        return None
+
+    def read_hp(self, image: np.ndarray, own_name: str) -> int | None:
+        return None
 
 
 class NoOrbs:
@@ -357,6 +369,59 @@ def test_enemies_only_in_combat(layout) -> None:  # type: ignore[no-untyped-def]
     reader = GameReader(layout, _NoOcr(), CHAMPS)
     assert reader.read(img("combat_1")).enemies > 0
     assert reader.read(img("planning_3")).enemies == 0
+
+
+class _ListOcr:
+    """OCR giả: trả về sẵn các dòng chữ (tọa độ theo ảnh đã phóng to 1.5 lần)."""
+
+    def __init__(self, texts: list[OcrText]) -> None:
+        self.texts = texts
+
+    def read(self, image: np.ndarray) -> list[OcrText]:
+        return self.texts
+
+    def read_line(self, image: np.ndarray) -> list[OcrText]:
+        return []
+
+
+def test_read_hp_finds_own_row_wherever_it_is(layout) -> None:  # type: ignore[no-untyped-def]
+    texts = [
+        OcrText("Cô Talon Múp", 0.98, (171, 43)), OcrText("√100", 1.0, (219, 74)),
+        OcrText("PickMeNotTeemo", 1.0, (154, 118)), OcrText("×58", 1.0, (215, 151)),
+        OcrText("Toi La Minh", 1.0, (167, 274)), OcrText("×10", 1.0, (215, 303)),
+        OcrText("ho sĩ đu trâu", 0.97, (165, 348)), OcrText("0", 1.0, (232, 381)),
+    ]
+    reader = GameReader(layout, _ListOcr(texts), CHAMPS)
+    img0 = np.zeros((720, 1280, 3), np.uint8)
+    assert reader.read_hp(img0, "Tôi Là Mình") == 10  # OCR rớt dấu vẫn khớp
+    assert reader.read_hp(img0, "Cô Talon Múp") == 100
+    assert reader.read_hp(img0, "Người lạ") is None
+
+
+def test_find_own_name_reads_label_above_tactician_bar(layout) -> None:  # type: ignore[no-untyped-def]
+    image = np.zeros((720, 1280, 3), np.uint8)
+    image[448:456, 252:315] = (230, 160, 90)  # thanh xanh dương nhạt dưới tên linh thú
+    reader = GameReader(layout, _ListOcr([OcrText("Toi La Minh", 0.99, (10, 10))]), CHAMPS)
+    assert reader.find_own_name(image) == "Toi La Minh"
+    assert GameReader(layout, _ListOcr([]), CHAMPS).find_own_name(image) is None
+    assert reader.find_own_name(np.zeros((720, 1280, 3), np.uint8)) is None
+
+
+def test_level_never_drops_within_a_game(layout) -> None:  # type: ignore[no-untyped-def]
+    # Thấy thật: cấp 7 bị OCR đọc thành 1, bot tưởng cấp thấp nên mua XP tới hết vàng.
+    good = state(level=7, shop_open=False)
+    bad = state(level=1, shop_open=False)
+    brain, _ = make_brain(layout, [good, bad])
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    brain(Screen.PLANNING, blank, DryRunExecutor(), layout)
+    brain(Screen.PLANNING, blank, DryRunExecutor(), layout)
+    assert brain.last_state is not None and brain.last_state.level == 7
+
+
+def test_level_inferred_from_xp_needed() -> None:
+    from tftbot.vision.game_reader import XP_NEED_TO_LEVEL
+
+    assert XP_NEED_TO_LEVEL[60] == 7 and XP_NEED_TO_LEVEL[36] == 6 and XP_NEED_TO_LEVEL[20] == 5
 
 
 class _NoOcr:

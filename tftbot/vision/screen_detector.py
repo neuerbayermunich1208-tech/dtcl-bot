@@ -45,6 +45,7 @@ class Screen(str, Enum):
     PLANNING = "planning"      # giai đoạn chuẩn bị (shop mở)
     COMBAT = "combat"          # đang giao tranh
     AUGMENT = "augment"        # chọn lõi
+    ITEM_PICK = "item_pick"    # bảng "Choose One" chọn 1 trong 3 món đồ (từ lõi/đe đồ), trận vẫn chạy
     GAME_OVER = "game_over"    # hết trận (bảng xếp hạng, nút Thoát)
     POST_GAME = "post_game"    # sau trận (nút Chơi lại)
     POPUP = "popup"            # popup chặn (thông báo, sự kiện...) cần đóng

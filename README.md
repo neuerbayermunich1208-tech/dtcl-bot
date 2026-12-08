@@ -14,8 +14,8 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | --- | --- | --- |
 | M1 | Kết nối ADB, chụp màn hình, tool calibrate | xong |
 | M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
-| M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | đang làm (code xong, chờ chạy thử) |
-| M4 | Kinh tế, lên cấp, roll, ghép sao | chưa |
+| M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | xong |
+| M4 | Kinh tế, lên cấp, roll, ghép sao | đang làm (code xong, chờ chạy thử) |
 | M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | chưa |
 | M6 | Đa instance, GUI | chưa |
 
@@ -156,6 +156,37 @@ Cần chụp thêm để hoàn thiện:
 - Danh sách người chơi bên phải **không che** để đo vùng máu (`ocr_regions.hp`).
 - Biểu tượng 10 đồ thành phần ở vòng đi chợ, cắt bằng calibrate (phím `t`) vào `assets/templates/items/`.
 - Kiểm tra lại tọa độ ô bàn cờ (`board.hexes`) và ô bán (`sell_drop`) bằng `python -m tftbot drag --ratio`.
+
+## M4: kinh tế, lên cấp, roll
+
+Mục `game.economy` trong `config/bot.yaml`. Mốc cấp và cách roll lấy từ hồ sơ `profile` (mặc định `fast8`);
+M5 sẽ để mỗi đội hình ghi tên hồ sơ của nó:
+
+| Hồ sơ | Dùng cho | Lên cấp | Roll |
+|---|---|---|---|
+| `fast8` | đội hình tướng 4 vàng | 4@2-1, 5@2-5, 6@3-2, 7@4-1, 8@4-2, 9@5-5 | từ 4-2 tới hết giai đoạn 4, roll xuống 20 vàng một lần |
+| `fast9` | đội hình tướng 5 vàng | như fast8 nhưng 9@5-1 | giữ vàng ở cấp 8; từ 5-1 roll xuống 20 |
+| `reroll_5` | reroll tướng 1 vàng | dừng cấp 5, từ 4-1 lên 7/8 | slow roll 3-1 tới 4-1: roll phần trên 50 |
+| `reroll_6` | reroll tướng 2 vàng | 6@3-1, 7@4-1, 8@4-5 | slow roll 3-1 tới 4-1 |
+| `reroll_7` | reroll tướng 3 vàng | 7@3-5, 8@4-5 | slow roll từ 3-5 |
+
+Mỗi nhịp, sau khi mua tướng, bot quyết định tiêu vàng:
+
+1. Máu ≤ `panic_hp` (30) thì roll xuống còn 10 vàng để cứu máu.
+2. Dưới cấp mục tiêu của vòng (`level_plan` của hồ sơ) thì mua XP.
+3. Cửa sổ roll (`roll_down`, ví dụ "4-2": 20): từ 4-2 tới hết giai đoạn 4, khi đã đủ cấp mục tiêu thì roll
+   tới còn 20 vàng. Chạm sàn một lần là xong, không roll xuống lại trong trận. Tới 4-5 (`roll_force_after: 3`)
+   mà vẫn chưa đủ cấp thì roll luôn phần vàng trên sàn. Trong cửa sổ, mua tướng cũng giữ lại mức sàn.
+4. Máu ≤ `low_hp` (50) thì không giữ 50 vàng nữa, roll xuống còn 30.
+5. Slow roll của hồ sơ reroll: roll phần vàng trên 50.
+6. Vàng vượt 50 + 4 thì tiêu phần dư: chưa cấp 9 thì mua XP, cấp 9 rồi thì roll.
+7. Từ `late_roll_level` của hồ sơ (8; fast9 là 9) roll phần vàng trên `late_keep_gold` (30).
+
+Luật máu chỉ chạy khi bot đã đọc được máu của mình.
+
+Ngoài ra bot giữ vàng theo mốc 10 để ăn lãi. Tướng lấp bàn không được làm tụt mốc lãi; tướng muốn mua
+và tướng để lên sao được tụt một mốc. Bấm mua XP hoặc roll mà vàng không giảm thì bot ngừng loại đó tới
+vòng sau. Ghép sao do game tự làm khi đủ 3 bản; bot ưu tiên mua tướng đã có bản để lên sao.
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 

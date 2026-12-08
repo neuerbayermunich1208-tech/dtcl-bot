@@ -35,7 +35,7 @@ NAV_BUTTONS: dict[Screen, str] = {
     Screen.POST_GAME: "buttons.play_again",
     Screen.POPUP: "buttons.close_popup",
 }
-IN_GAME = {Screen.LOADING, Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT, Screen.AUGMENT}
+IN_GAME = {Screen.LOADING, Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT, Screen.AUGMENT, Screen.ITEM_PICK}
 SELF_ADVANCING = {Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT}
 
 
@@ -64,6 +64,13 @@ def idle_in_game(screen: Screen, image: np.ndarray, executor: Executor, layout: 
             return "wait"
         executor.tap(x, y, "chọn lõi giữa", think=True)
         return "tap:buttons.augment_middle"
+    if screen is Screen.ITEM_PICK:
+        try:
+            x, y = layout.point("buttons.item_pick_middle")
+        except KeyError:
+            return "wait"
+        executor.tap(x, y, "chọn món đồ giữa", think=True)
+        return "tap:buttons.item_pick_middle"
     return "wait"
 
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,6 +81,108 @@ class FlowConfig(_Strict):
     max_escapes: int = Field(4, ge=1)
 
 
+def _check_round(key: str) -> str:
+    import re
+
+    if not re.fullmatch(r"[1-9]-[1-7]", key):
+        raise ValueError(f"vòng '{key}' phải có dạng giai đoạn-vòng, ví dụ 4-2")
+    return key
+
+
+class SlowRollConfig(_Strict):
+    """Slow roll (đội hình reroll): từ vòng `start` tới trước vòng `end`, roll phần vàng trên `keep`."""
+
+    start: str
+    end: str | None = None  # None = tới hết trận
+    keep: int = Field(50, ge=0)
+
+    @field_validator("start", "end")
+    @classmethod
+    def _rounds(cls, v: str | None) -> str | None:
+        return v if v is None else _check_round(v)
+
+
+class EconomyProfile(_Strict):
+    """Một kiểu chơi kinh tế (fast8, reroll...). Mặc định là fast8."""
+
+    # vòng -> cấp nên đạt từ vòng đó
+    level_plan: dict[str, int] = Field(
+        default_factory=lambda: {"2-1": 4, "2-5": 5, "3-2": 6, "4-1": 7, "4-2": 8, "5-5": 9}
+    )
+    # vòng bắt đầu cửa sổ roll -> roll tới khi còn bấy nhiêu vàng. Cửa sổ kéo tới hết giai đoạn đó,
+    # chỉ roll xong (chạm sàn) một lần mỗi trận.
+    roll_down: dict[str, int] = Field(default_factory=lambda: {"4-2": 20})
+    # quá vòng bắt đầu bấy nhiêu vòng mà vẫn chưa đủ cấp thì roll luôn (4-2 + 3 = 4-5)
+    roll_force_after: int = Field(3, ge=0)
+    late_roll_level: int = Field(8, ge=1, le=10)  # từ cấp này roll phần vàng trên late_keep_gold
+    slow_roll: SlowRollConfig | None = None
+
+    @field_validator("level_plan", "roll_down")
+    @classmethod
+    def _round_keys(cls, v: dict[str, int]) -> dict[str, int]:
+        for key in v:
+            _check_round(key)
+        return v
+
+
+def _default_profiles() -> dict[str, EconomyProfile]:
+    early = {"2-1": 4, "2-5": 5}
+    return {
+        "fast8": EconomyProfile(),
+        "fast9": EconomyProfile(
+            level_plan={**early, "3-2": 6, "4-1": 7, "4-2": 8, "5-1": 9},
+            roll_down={"5-1": 20},
+            late_roll_level=9,
+        ),
+        "reroll_5": EconomyProfile(
+            level_plan={**early, "4-1": 7, "4-2": 8, "5-5": 9},
+            roll_down={},
+            slow_roll=SlowRollConfig(start="3-1", end="4-1"),
+        ),
+        "reroll_6": EconomyProfile(
+            level_plan={**early, "3-1": 6, "4-1": 7, "4-5": 8, "5-5": 9},
+            roll_down={},
+            slow_roll=SlowRollConfig(start="3-1", end="4-1"),
+        ),
+        "reroll_7": EconomyProfile(
+            level_plan={**early, "3-2": 6, "3-5": 7, "4-5": 8, "5-5": 9},
+            roll_down={},
+            slow_roll=SlowRollConfig(start="3-5"),
+        ),
+    }
+
+
+class EconomyConfig(_Strict):
+    """Kinh tế (M4): lên cấp theo mốc vòng, giữ lãi, roll, theo hồ sơ `profile`."""
+
+    enabled: bool = True
+    profile: str = "fast8"                # tên hồ sơ trong `profiles` (M5: mỗi đội hình ghi một tên)
+    profiles: dict[str, EconomyProfile] = Field(default_factory=_default_profiles)
+    interest_cap: int = Field(50, ge=0)   # giữ tối đa bấy nhiêu vàng để ăn lãi
+    excess_buffer: int = Field(4, ge=0)   # vàng dư hơn interest_cap + mức này thì mới tiêu
+    max_level: int = Field(9, ge=1, le=10)
+    late_keep_gold: int = Field(30, ge=0)
+    xp_keep_gold: int = Field(0, ge=0)    # khi lên cấp theo mốc, giữ lại ít nhất bấy nhiêu vàng
+    xp_cost: int = Field(4, ge=1)
+    roll_cost: int = Field(2, ge=1)
+    # luật máu (mọi hồ sơ; bỏ qua khi chưa đọc được máu)
+    panic_hp: int = Field(30, ge=0)       # máu <= mức này: roll xuống tới panic_keep để cứu máu
+    panic_keep: int = Field(10, ge=0)
+    low_hp: int = Field(50, ge=0)         # máu <= mức này: roll xuống tới low_hp_keep
+    low_hp_keep: int = Field(30, ge=0)
+
+    @model_validator(mode="after")
+    def _profile_exists(self) -> "EconomyConfig":
+        if self.profile not in self.profiles:
+            raise ValueError(f"không có hồ sơ kinh tế '{self.profile}' (có: {', '.join(self.profiles)})")
+        return self
+
+    @property
+    def plan(self) -> EconomyProfile:
+        """Hồ sơ đang dùng."""
+        return self.profiles[self.profile]
+
+
 class GameConfig(_Strict):
     """Hành động trong trận (M3): mua bán tướng, nhặt đồ, đi chợ."""
 
@@ -99,6 +201,7 @@ class GameConfig(_Strict):
     carousel: bool = True
     orb_interval_s: float = Field(3.0, gt=0)
     open_shop_interval_s: float = Field(4.0, gt=0)
+    economy: EconomyConfig = Field(default_factory=EconomyConfig)
 
 
 class HotkeyConfig(_Strict):
