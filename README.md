@@ -227,7 +227,7 @@ tank hoặc tướng hàng đầu; đồ công cho chủ lực hoặc tướng h
 Không tự ghép ấn (xẻng, chảo).
 
 **Tháo đồ tạm.** Khi chủ lực của bài đã lên sân mà đồ đang nằm trên tướng ngoài bài, bot bán tướng giữ tạm
-(mỗi vòng một tướng); game trả đồ về bệ, rồi bot đưa đồ cho chủ lực. Chưa dùng Magnetic Remover (chưa có ảnh mẫu).
+(mỗi vòng một tướng); game trả đồ về bệ, rồi bot đưa đồ cho chủ lực. Nếu bệ có Magnetic Remover thì bot dùng nó tháo đồ, không cần bán tướng.
 
 **Xếp vị trí.** Đưa tướng lên bàn thì ưu tiên tướng thuộc bài, đặt đúng ô `pos` của bài; ô đó có người thì
 đặt ô trống gần nhất. Tướng không ghi `pos`: tank đứng hàng đầu, chủ lực hàng cuối.

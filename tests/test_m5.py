@@ -184,18 +184,20 @@ from tftbot.strategy.items import ItemMove, load_recipes, plan_item
 from tftbot.vision.item_bench import ItemBenchReader
 
 RECIPES = load_recipes(load_yaml("data/items.yaml"))
-TEMPLATES = {k: v["template"] for k, v in load_yaml("data/items.yaml")["components"].items()}
+_ITEMS = load_yaml("data/items.yaml")
+TEMPLATES = {k: v["template"] for k, v in (_ITEMS["components"] | _ITEMS["specials"]).items()}
+SKIP = {k: v.get("skip_top", 0) for k, v in _ITEMS["specials"].items()}
 
 
 @pytest.mark.parametrize("name, expected", [
-    ("combat_3", ["?", "tear", "negatron_cloak", "sparring_gloves", "tear", "chain_vest", "sparring_gloves",
+    ("combat_3", ["magnetic_remover", "tear", "negatron_cloak", "sparring_gloves", "tear", "chain_vest", "sparring_gloves",
                   None, None, None]),
-    ("popup_2", ["giants_belt", "?", "tear", None, None, None, None, None, None, None]),
-    ("planning_2", ["?", "tear", "negatron_cloak", None, None, None, None, None, None, None]),
+    ("popup_2", ["giants_belt", "magnetic_remover", "tear", None, None, None, None, None, None, None]),
+    ("planning_2", ["magnetic_remover", "tear", "negatron_cloak", None, None, None, None, None, None, None]),
 ])
 def test_item_bench_reads_real_screens(name: str, expected: list) -> None:
     image = cv2.imread(f"tests/fixtures/screens/{name}.png")
-    reader = ItemBenchReader(load_layout((image.shape[1], image.shape[0])), TEMPLATES)
+    reader = ItemBenchReader(load_layout((image.shape[1], image.shape[0])), TEMPLATES, skip_top=SKIP)
     assert reader.read(image) == expected
 
 
@@ -516,3 +518,25 @@ def test_sell_temporary_holder_when_carry_arrives() -> None:
     assert ex.actions[0][4:] == (1222, 641)  # thả vào thùng rác
     assert "Zoe" not in b.given and (0, 3) not in b.board_names
     assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("reclaim")  # mỗi vòng một lần
+
+
+def test_magnetic_remover_used_instead_of_selling() -> None:
+    s = st(round=(4, 1), bench=[False] * 9, board_units=3, level=5, gold=0)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(3, 3): "Jinx", (0, 3): "Zoe"})
+    b.given = {"Zoe": ["Sunfire Cape"]}
+    b.item_bench = FakeBench([["magnetic_remover", "tear", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "remove:0,3"
+    assert (0, 3) in b.board_names  # tướng vẫn ở lại sân
+
+
+def test_unknown_step_never_moves_remover() -> None:
+    s = st(round=(3, 3), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(0, 2): "Vi", (3, 3): "Jinx"})
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["magnetic_remover", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("item")

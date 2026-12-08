@@ -26,8 +26,10 @@ class ItemBenchReader:
         templates: Mapping[str, str],
         matcher: MultiMatcher | None = None,
         threshold: float = 0.7,
+        skip_top: Mapping[str, int] | None = None,
     ) -> None:
         self.layout = layout
+        self.skip_top = dict(skip_top or {})  # bỏ phần trên ảnh mẫu (ô số đếm thay đổi)
         self.matcher = matcher or MultiMatcher()
         self.threshold = threshold
         self.templates = {k: t for k, t in templates.items() if t and self.matcher.available(t)}
@@ -80,6 +82,8 @@ class ItemBenchReader:
             best, best_score = UNKNOWN_ITEM, self.threshold
             for key, name in self.templates.items():
                 tpl = cv2.resize(self.matcher._load(name), (side, side), interpolation=cv2.INTER_AREA)
+                if (top := self.skip_top.get(key)):
+                    tpl = tpl[round(top * side / 48):]
                 if tpl.shape[0] > wide.shape[0] or tpl.shape[1] > wide.shape[1]:
                     continue
                 score = float(cv2.matchTemplate(wide, tpl, cv2.TM_CCOEFF_NORMED).max())

@@ -54,10 +54,15 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
     from tftbot.vision.item_bench import ItemBenchReader
 
     items = load_items(cfg.game.items_file)
+    specials = load_yaml(cfg.game.items_file).get("specials") or {}
     return InGameBrain(
         layout, reader, cfg.game, champions, items, planner=planner,
         generic_augments=generic,
-        item_bench=ItemBenchReader(layout, {it.key: it.template for it in items}),
+        item_bench=ItemBenchReader(
+            layout,
+            {it.key: it.template for it in items} | {k: v["template"] for k, v in specials.items()},
+            skip_top={k: int(v.get("skip_top", 0)) for k, v in specials.items()},
+        ),
         recipes=load_recipes(load_yaml(cfg.game.items_file)),
     )
 

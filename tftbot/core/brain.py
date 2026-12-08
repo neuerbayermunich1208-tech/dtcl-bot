@@ -329,7 +329,7 @@ class InGameBrain:
         if planning and self.cfg.swap_upgrades and (act := self._upgrade(st, executor)):
             return act
 
-        if planning and self.cfg.combine_items and (act := self._reclaim_items(st, executor)):
+        if planning and self.cfg.combine_items and (act := self._reclaim_items(st, image, executor)):
             return act
 
         if planning and self.cfg.combine_items and (act := self._items(st, image, executor)):
@@ -763,9 +763,10 @@ class InGameBrain:
         self._pending_pair = (unit, item, hex_, a, b, bench.count(a), bench.count(b))
         return f"item:{hi}+{lo}->{hex_[0]},{hex_[1]}"
 
-    def _reclaim_items(self, st: GameState, executor: Executor) -> str | None:
-        """Tháo đồ tạm: chủ lực của bài đã lên sân mà đồ đang nằm trên tướng giữ tạm ngoài bài, thì bán tướng
-        giữ tạm (game trả đồ về bệ), rồi các bước ghép đồ sau đưa đồ cho chủ lực. Mỗi vòng tháo một tướng."""
+    def _reclaim_items(self, st: GameState, image: np.ndarray, executor: Executor) -> str | None:
+        """Tháo đồ tạm: chủ lực của bài đã lên sân mà đồ đang nằm trên tướng giữ tạm ngoài bài, thì dùng
+        Magnetic Remover nếu bệ có, không thì bán tướng giữ tạm (game trả đồ về bệ). Các bước ghép đồ sau
+        đưa đồ cho chủ lực. Mỗi vòng tháo một tướng."""
         comp = self.comp
         if comp is None or st.round == self._reclaim_round:
             return None
@@ -780,12 +781,24 @@ class InGameBrain:
         if not holders:
             return None
         _, hex_, name = max(holders)
+        key = unit_key(name, hex_)
+        dst = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+        bench = self.item_bench.read(image) if self.item_bench is not None else []
+        if "magnetic_remover" in bench:
+            assert self.item_bench is not None
+            items = self.given.pop(key, [])
+            executor.drag(*self.item_bench.slots()[bench.index("magnetic_remover")], *dst, f"tháo đồ của {name}")
+            explain.info(
+                "[%s] Dùng Magnetic Remover tháo %s khỏi %s để ghép lại cho chủ lực %s",
+                st.round_text, ", ".join(items), name, carry,
+            )
+            self._reclaim_round = st.round
+            return f"remove:{hex_[0]},{hex_[1]}"
         drop = self._pt("sell_drop")
         if drop is None:
             return None
-        key = unit_key(name, hex_)
         items = self.given.pop(key, [])
-        src = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+        src = dst
         executor.drag(*src, *drop, f"bán {name} để tháo đồ tạm")
         explain.info(
             "[%s] Bán %s (tướng giữ đồ tạm) để lấy lại %s cho chủ lực %s", st.round_text, name, ", ".join(items), carry,
