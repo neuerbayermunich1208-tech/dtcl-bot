@@ -503,3 +503,16 @@ def test_brain_taps_reroll_button() -> None:
     ex = DryRunExecutor()
     assert b(Screen.AUGMENT, BLANK, ex, b.layout) == "augment_reroll:1"
     assert ex.actions[0][2:] == (640, 612)
+
+
+def test_sell_temporary_holder_when_carry_arrives() -> None:
+    s = st(round=(4, 1), bench=[False] * 9, board_units=3, level=5, gold=0)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(3, 3): "Jinx", (0, 3): "Zoe", (0, 2): "Vi"})
+    b.given = {"Zoe": ["Gargoyle Stoneplate", "Sunfire Cape"], "Vi": ["Bramble Vest"]}
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "reclaim:0,3"   # Zoe ngoài bài: bán để lấy đồ về
+    assert ex.actions[0][4:] == (1222, 641)  # thả vào thùng rác
+    assert "Zoe" not in b.given and (0, 3) not in b.board_names
+    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("reclaim")  # mỗi vòng một lần

@@ -221,10 +221,13 @@ lực trước, rồi tank), khi bệ có đủ 2 mảnh của một món và t�
 lên tướng đó. Kéo mà mảnh không rời bệ thì ngừng ghép tới vòng sau. Thiếu ảnh mẫu món nào thì bỏ qua món đó
 (hiện còn thiếu kiếm, gậy, xẻng, chảo).
 
-**Ghép đồ tạm.** Chủ lực chưa lên bàn hoặc thiếu mảnh mà bệ đã có từ `items_hold_max` (4) món, hoặc đã tới
+**Ghép đồ tạm.** Chủ lực chưa lên bàn hoặc thiếu mảnh mà bệ đã có từ `items_hold_max` (2) món, hoặc đã tới
 giai đoạn 4, hoặc máu thấp: bot ghép món đủ mảnh cho tướng đang trên bàn. Đồ thủ (giáp, áo choàng, đai) cho
 tank hoặc tướng hàng đầu; đồ công cho chủ lực hoặc tướng hàng sau; ưu tiên món có trong danh sách đồ của bài.
 Không tự ghép ấn (xẻng, chảo).
+
+**Tháo đồ tạm.** Khi chủ lực của bài đã lên sân mà đồ đang nằm trên tướng ngoài bài, bot bán tướng giữ tạm
+(mỗi vòng một tướng); game trả đồ về bệ, rồi bot đưa đồ cho chủ lực. Chưa dùng Magnetic Remover (chưa có ảnh mẫu).
 
 **Xếp vị trí.** Đưa tướng lên bàn thì ưu tiên tướng thuộc bài, đặt đúng ô `pos` của bài; ô đó có người thì
 đặt ô trống gần nhất. Tướng không ghi `pos`: tank đứng hàng đầu, chủ lực hàng cuối.

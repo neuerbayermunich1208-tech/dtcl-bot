@@ -116,6 +116,7 @@ class InGameBrain:
     _moved: set[str] = field(default_factory=set)  # tướng đã xếp lại vị trí trong vòng này
     _moved_round: tuple[int, int] | None = None
     _unknown_target: str | None = None
+    _reclaim_round: tuple[int, int] | None = None
     _aug_rerolled: set[int] = field(default_factory=set)  # thẻ lõi đã quay ở màn chọn lõi hiện tại
     _aug_seen: float = -1e9  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
@@ -326,6 +327,9 @@ class InGameBrain:
             return act
 
         if planning and self.cfg.swap_upgrades and (act := self._upgrade(st, executor)):
+            return act
+
+        if planning and self.cfg.combine_items and (act := self._reclaim_items(st, executor)):
             return act
 
         if planning and self.cfg.combine_items and (act := self._items(st, image, executor)):
@@ -758,6 +762,41 @@ class InGameBrain:
             executor.drag(*self.item_bench.slots()[slot], *dst, f"ghép đồ: {bench[slot]} cho {unit} ({item})")
         self._pending_pair = (unit, item, hex_, a, b, bench.count(a), bench.count(b))
         return f"item:{hi}+{lo}->{hex_[0]},{hex_[1]}"
+
+    def _reclaim_items(self, st: GameState, executor: Executor) -> str | None:
+        """Tháo đồ tạm: chủ lực của bài đã lên sân mà đồ đang nằm trên tướng giữ tạm ngoài bài, thì bán tướng
+        giữ tạm (game trả đồ về bệ), rồi các bước ghép đồ sau đưa đồ cho chủ lực. Mỗi vòng tháo một tướng."""
+        comp = self.comp
+        if comp is None or st.round == self._reclaim_round:
+            return None
+        names = set(self.board_names.values())
+        carry = next((c for c in comp.carries if c in names), None)
+        if carry is None or len(self.given.get(carry, [])) >= 3:
+            return None
+        holders = [
+            (len(self.given.get(unit_key(n, h), [])), h, n) for h, n in self.board_names.items()
+            if n not in comp.units and self.given.get(unit_key(n, h))
+        ]
+        if not holders:
+            return None
+        _, hex_, name = max(holders)
+        drop = self._pt("sell_drop")
+        if drop is None:
+            return None
+        key = unit_key(name, hex_)
+        items = self.given.pop(key, [])
+        src = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+        executor.drag(*src, *drop, f"bán {name} để tháo đồ tạm")
+        explain.info(
+            "[%s] Bán %s (tướng giữ đồ tạm) để lấy lại %s cho chủ lực %s", st.round_text, name, ", ".join(items), carry,
+        )
+        del self.board_names[hex_]
+        self._blocked_hexes.discard(hex_)
+        if name in self.roster.owned and self.roster.owned[name] > 0:
+            self.roster.owned[name] -= 1
+        self._reclaim_round = st.round
+        self._board_est = max(0, self._board_est - 1)
+        return f"reclaim:{hex_[0]},{hex_[1]}"
 
     def _give_unknown(self, st: GameState, bench: list[str | None], executor: Executor) -> str | None:
         """Món '?' trên bệ (đồ hoàn chỉnh, ấn, máy nhân bản tướng) để không thì phí: từ giai đoạn 3 đưa cho

@@ -202,7 +202,7 @@ class GameConfig(_Strict):
     place_units: bool = True              # kéo tướng từ hàng chờ lên bàn cờ cho đủ số ô theo cấp
     sell_when_full: bool = True           # hàng chờ đầy thì bán bớt
     swap_upgrades: bool = True            # M5: tướng 2 sao ở hàng chờ đổi chỗ với tướng 1 sao trên bàn
-    items_hold_max: int = Field(4, ge=0, le=10)  # bệ có từ bấy nhiêu món thì ghép tạm cho tướng đang trên bàn
+    items_hold_max: int = Field(2, ge=0, le=10)  # bệ có từ bấy nhiêu món thì ghép tạm cho tướng đang trên bàn
     combine_items: bool = True            # M5: ghép đồ cho tướng của bài theo kế hoạch đồ
     pickup_orbs: bool = True
     carousel: bool = True
