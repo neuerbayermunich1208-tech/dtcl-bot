@@ -89,6 +89,7 @@ game:
   reserve_gold: 0               # vàng luôn giữ lại (M4 sẽ tự tính theo lãi)
   place_units: true             # kéo tướng từ hàng chờ lên bàn cờ
   sell_when_full: true          # hàng chờ đầy thì bán bớt
+  combine_items: true        # M5: đọc bệ đồ, ghép đồ hoàn chỉnh cho tướng chủ lực của bài
   pickup_orbs: true             # đi nhặt quả cầu đồ rơi
   carousel: true                # vòng đi chợ: chạy tới tướng mang đồ cần nhất
   orb_interval_s: 3.0

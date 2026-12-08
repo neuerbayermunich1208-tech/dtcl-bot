@@ -20,9 +20,11 @@ import numpy as np
 from tftbot.core.executor import Executor
 from tftbot.strategy.comps import Comp, CompPlanner, pick_augment
 from tftbot.strategy.economy import decide_spend_why, roll_window
+from tftbot.strategy.items import plan_item
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
+from tftbot.vision.item_bench import ItemBenchReader
 from tftbot.vision.layout import Layout
 from tftbot.vision.objects import CarouselScanner, CarouselUnit, MultiMatcher, OrbFinder
 from tftbot.vision.screen_detector import Screen
@@ -95,6 +97,13 @@ class InGameBrain:
     generic_augments: list[str] = field(default_factory=list)  # data/augments.yaml
     active: GameConfig | None = None    # cấu hình đang áp dụng (đã cộng tướng + hồ sơ kinh tế của bài)
     _active_key: tuple | None = None
+    item_bench: ItemBenchReader | None = None  # M5: đọc bệ đồ
+    recipes: dict[str, tuple[str, str]] = field(default_factory=dict)  # đồ hoàn chỉnh -> 2 mảnh
+    board_names: dict[tuple[int, int], str] = field(default_factory=dict)  # ô bàn cờ -> tên tướng bot đặt
+    given: dict[str, list[str]] = field(default_factory=dict)  # tướng -> đồ hoàn chỉnh đã ghép
+    _item_half: tuple[str, str, tuple[int, int], str] | None = None  # (tướng, đồ, ô, mảnh còn thiếu)
+    _pending_item: tuple[str, int, bool] | None = None  # (mảnh vừa kéo, số mảnh đó lúc kéo, là mảnh thứ 2)
+    _items_blocked_round: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -152,6 +161,11 @@ class InGameBrain:
         self.roll_done.clear()
         if self.planner is not None:
             self.planner.reset()
+        self.board_names.clear()
+        self.given.clear()
+        self._item_half = None
+        self._pending_item = None
+        self._items_blocked_round = None
         self._active_key = None
         self.active = self.cfg
         self._last_round = None
@@ -247,6 +261,9 @@ class InGameBrain:
             return self._buy(buys[0], st, executor)
 
         if planning and self.cfg.place_units and (act := self._place(st, executor)):
+            return act
+
+        if planning and self.cfg.combine_items and (act := self._items(st, image, executor)):
             return act
 
         if (act := self._spend(st, executor)) is not None:
@@ -429,26 +446,102 @@ class InGameBrain:
         # vòng này cộng số lần đã kéo, để không kéo đè lên ô có tướng (game sẽ đổi chỗ hai tướng).
         if not st.bench or max(st.board_units, self._board_est) >= level:
             return None
-        slot = next((i for i, occ in enumerate(st.bench) if occ), None)
-        if slot is None:
-            return None
         try:
             hexes = self.layout.raw("board.hexes")
         except KeyError:
             return None
-        target = next((h for h in PLACE_ORDER if h not in self._blocked_hexes), None)
-        if target is None:
+        pick = self._pick_place(st)
+        if pick is None:
             return None
+        slot, target = pick
         r, c = target
         src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
         dst = self.layout.ratio_to_point(hexes[r][c])
         executor.drag(*src, *dst, f"đưa tướng ô chờ {slot + 1} lên bàn (hàng {r + 1}, cột {c + 1})")
         self._blocked_hexes.add(target)  # ô này giờ đã có tướng
+        name = self.roster.bench[slot]
+        if name:
+            self.board_names[target] = name
         self._pending_place = (target, st.board_units)
         self._board_est = max(st.board_units, self._board_est) + 1
         self.roster.moved_to_board(slot)
         self._buy_blocked = False  # vừa có chỗ trống thật
         return f"place:{slot}->{r},{c}"
+
+    def _pick_place(self, st: GameState) -> tuple[int, tuple[int, int]] | None:
+        """(ô hàng chờ, ô bàn cờ): ưu tiên tướng thuộc bài, đặt đúng vị trí `pos` của bài nếu ô còn trống."""
+        occupied = [i for i, occ in enumerate(st.bench) if occ]
+        if not occupied:
+            return None
+        free = [h for h in PLACE_ORDER if h not in self._blocked_hexes]
+        if not free:
+            return None
+        comp = self.comp
+        if comp is not None:
+            in_comp = [i for i in occupied if self.roster.bench[i] in comp.units]
+            for i in in_comp:
+                pos = comp.units[self.roster.bench[i]].pos  # type: ignore[index]
+                if pos and (pos[0] - 1, pos[1] - 1) in free:
+                    return i, (pos[0] - 1, pos[1] - 1)
+            if in_comp:
+                unit = comp.units[self.roster.bench[in_comp[0]]]  # type: ignore[index]
+                return in_comp[0], self._near(unit.pos, unit.role, free)
+        return occupied[0], free[0]
+
+    @staticmethod
+    def _near(pos: tuple[int, int] | None, role: str, free: list[tuple[int, int]]) -> tuple[int, int]:
+        """Ô trống gần vị trí mong muốn nhất; không ghi vị trí thì tank đứng trước, chủ lực đứng sau."""
+        if pos is None:
+            pos = (1, 4) if role == "tank" else (4, 4)
+        r0, c0 = pos[0] - 1, pos[1] - 1
+        return min(free, key=lambda h: (abs(h[0] - r0) * 2 + abs(h[1] - c0), free.index(h)))
+
+    def _items(self, st: GameState, image: np.ndarray, executor: Executor) -> str | None:
+        """Ghép đồ cho tướng của bài: kéo lần lượt 2 mảnh lên cùng một tướng, kiểm tra mảnh đã rời bệ."""
+        if self.item_bench is None or (st.round and st.round == self._items_blocked_round):
+            return None
+        bench = self.item_bench.read(image)
+        if not bench:
+            return None
+        if self._pending_item is not None:
+            key, before, second = self._pending_item
+            self._pending_item = None
+            if bench.count(key) >= before:
+                log.info("Ghép đồ: mảnh %s không rời bệ, thôi ghép tới vòng sau", key)
+                self._items_blocked_round = st.round
+                self._item_half = None if not second else self._item_half
+                return None
+            if second and self._item_half is not None:
+                unit, item, _, _ = self._item_half
+                self.given.setdefault(unit, []).append(item)
+                explain.info("[%s] Ghép %s cho %s", st.round_text, item, unit)
+                self._item_half = None
+        if self._item_half is not None:
+            unit, item, hex_, need = self._item_half
+            slot = next((i for i, x in enumerate(bench) if x == need), None)
+            if slot is None:
+                return None  # chờ mảnh còn lại (vd. bệ đồ đang xếp lại)
+            return self._drag_item(slot, hex_, need, bench, True, f"mảnh 2 {need} cho {unit} ({item})", executor)
+        on_board = {n: h for h, n in self.board_names.items()}
+        move = plan_item(bench, self.comp, self.recipes, set(on_board), self.given)
+        if move is None:
+            return None
+        hex_ = on_board[move.unit]
+        a, b = bench[move.first], bench[move.second]
+        assert a is not None and b is not None
+        self._item_half = (move.unit, move.item, hex_, b)
+        return self._drag_item(move.first, hex_, a, bench, False, f"mảnh 1 {a} cho {move.unit} ({move.item})", executor)
+
+    def _drag_item(
+        self, slot: int, hex_: tuple[int, int], key: str, bench: list[str | None], second: bool,
+        label: str, executor: Executor,
+    ) -> str:
+        assert self.item_bench is not None
+        src = self.item_bench.slots()[slot]
+        dst = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+        executor.drag(*src, *dst, f"ghép đồ: {label}")
+        self._pending_item = (key, bench.count(key), second)
+        return f"item:{slot}->{hex_[0]},{hex_[1]}"
 
     def identify_item(self, image: np.ndarray, unit: CarouselUnit) -> ItemInfo | None:
         """So biểu tượng đồ của một tướng ở vòng đi chợ với ảnh mẫu đồ thành phần."""
@@ -467,6 +560,15 @@ class InGameBrain:
                 best = (score, it)
         return best[1] if best else None
 
+    def _carousel_priority(self, it: ItemInfo | None) -> float:
+        """Mảnh đồ bài đang theo cần (theo thứ tự `components`) đứng trước; còn lại theo priority chung."""
+        if it is None:
+            return 99
+        comp = self.comp
+        if comp and it.key in comp.components:
+            return -10 + comp.components.index(it.key)
+        return it.priority
+
     def choose_carousel_unit(self, image: np.ndarray, units: list[CarouselUnit]) -> CarouselUnit:
         """Chọn tướng mang đồ ưu tiên nhất; không nhận ra đồ nào thì chọn tướng gần giữa nhất."""
         h, w = image.shape[:2]
@@ -479,6 +581,6 @@ class InGameBrain:
         for u in units:
             it = self.identify_item(image, u)
             labeled = CarouselUnit(u.item_rect, u.target, it.name if it else None)
-            scored.append(((it.priority if it else 99, dist(u)), labeled))
+            scored.append(((self._carousel_priority(it), dist(u)), labeled))
         scored.sort(key=lambda x: x[0])
         return scored[0][1]

@@ -174,3 +174,110 @@ def test_brain_picks_augment_of_comp() -> None:
     ex = DryRunExecutor()
     assert b(Screen.AUGMENT, BLANK, ex, b.layout) == "augment:1"
     assert ex.actions[0][2:] == (640, 400)
+
+
+# ---- M5 phần B: bệ đồ, ghép đồ, xếp vị trí, đi chợ -------------------------------------------
+
+import cv2
+
+from tftbot.strategy.items import ItemMove, load_recipes, plan_item
+from tftbot.vision.item_bench import ItemBenchReader
+
+RECIPES = load_recipes(load_yaml("data/items.yaml"))
+TEMPLATES = {k: v["template"] for k, v in load_yaml("data/items.yaml")["components"].items()}
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("combat_3", ["?", "tear", "negatron_cloak", "sparring_gloves", "tear", "chain_vest", "sparring_gloves",
+                  None, None, None]),
+    ("popup_2", ["giants_belt", "?", "tear", None, None, None, None, None, None, None]),
+    ("planning_2", ["?", "tear", "negatron_cloak", None, None, None, None, None, None, None]),
+])
+def test_item_bench_reads_real_screens(name: str, expected: list) -> None:
+    image = cv2.imread(f"tests/fixtures/screens/{name}.png")
+    reader = ItemBenchReader(load_layout((image.shape[1], image.shape[0])), TEMPLATES)
+    assert reader.read(image) == expected
+
+
+def carry_comp() -> Comp:
+    units = {
+        "Jinx": CompUnit("Jinx", "carry", True, (4, 4), ("Infinity Edge", "Last Whisper")),
+        "Vi": CompUnit("Vi", "tank", True, (1, 3), ("Bramble Vest",)),
+    }
+    return Comp("c", "C", "S", "fast8", units, components=("bf_sword", "sparring_gloves"))
+
+
+def test_recipes_loaded() -> None:
+    assert RECIPES["Infinity Edge"] == ("bf_sword", "sparring_gloves")
+    assert len(RECIPES) >= 36
+
+
+def test_plan_item_follows_comp_plan() -> None:
+    c = carry_comp()
+    bench = ["sparring_gloves", "recurve_bow", "chain_vest", "chain_vest", None]
+    # IE chưa đủ mảnh, Last Whisper đủ (cung + găng)
+    assert plan_item(bench, c, RECIPES, {"Jinx", "Vi"}, {}) == ItemMove("Jinx", "Last Whisper", 1, 0)
+    # Jinx chưa lên bàn: sang Vi (giáp lưới x2)
+    assert plan_item(bench, c, RECIPES, {"Vi"}, {}) == ItemMove("Vi", "Bramble Vest", 2, 3)
+    assert plan_item(bench, c, RECIPES, {"Vi"}, {"Vi": ["Bramble Vest"]}) is None
+    assert plan_item(bench, None, RECIPES, {"Vi"}, {}) is None
+
+
+def test_brain_places_comp_units_on_their_hex() -> None:
+    b = brain(st(bench=[True, True] + [False] * 7, board_units=0, level=3), [carry_comp()])
+    b.roster.bench[:2] = ["Zoe", "Vi"]
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "place:1->0,2"  # Vi: hàng 1 cột 3
+    assert b.board_names[(0, 2)] == "Vi"
+
+
+class FakeBench:
+    def __init__(self, reads: list[list[str | None]]) -> None:
+        self.reads = reads
+
+    def read(self, image: np.ndarray) -> list[str | None]:
+        return self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
+
+    def slots(self) -> list[tuple[int, int]]:
+        return [(50, 127 + 68 * i) for i in range(10)]
+
+
+def test_brain_combines_item_on_carry_in_two_drags() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names[(3, 3)] = "Jinx"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([
+        ["bf_sword", "tear", "sparring_gloves", None],
+        ["tear", "sparring_gloves", None, None],  # mảnh 1 đã rời bệ, bệ dồn lên
+        ["tear", None, None, None],
+    ])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1->3,3"
+    b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert b.given == {"Jinx": ["Infinity Edge"]}
+
+
+def test_brain_stops_items_when_drag_fails() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names[(3, 3)] = "Jinx"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["bf_sword", "sparring_gloves"]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) != "item:0->3,3"  # mảnh không rời bệ: ngừng tới vòng sau
+    assert b._items_blocked_round == (3, 2)
+
+
+def test_carousel_prefers_components_of_comp() -> None:
+    from tftbot.core.brain import ItemInfo
+
+    b = brain(st(), [carry_comp()])
+    b._refresh_active(st())
+    belt = ItemInfo("giants_belt", "Belt", "", 1)
+    gloves = ItemInfo("sparring_gloves", "Gloves", "", 6)
+    assert b._carousel_priority(gloves) < b._carousel_priority(belt)

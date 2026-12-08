@@ -50,9 +50,15 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
         comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
         planner = CompPlanner(comps) if comps else None
     generic = [str(a) for a in (load_yaml(cfg.game.augments_file).get("generic") or [])]
+    from tftbot.strategy.items import load_recipes
+    from tftbot.vision.item_bench import ItemBenchReader
+
+    items = load_items(cfg.game.items_file)
     return InGameBrain(
-        layout, reader, cfg.game, champions, load_items(cfg.game.items_file), planner=planner,
+        layout, reader, cfg.game, champions, items, planner=planner,
         generic_augments=generic,
+        item_bench=ItemBenchReader(layout, {it.key: it.template for it in items}),
+        recipes=load_recipes(load_yaml(cfg.game.items_file)),
     )
 
 

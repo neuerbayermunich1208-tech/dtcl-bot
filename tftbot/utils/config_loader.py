@@ -201,6 +201,7 @@ class GameConfig(_Strict):
     reserve_gold: int = Field(0, ge=0)    # luôn giữ lại bấy nhiêu vàng (M4 sẽ tự tính theo lãi)
     place_units: bool = True              # kéo tướng từ hàng chờ lên bàn cờ cho đủ số ô theo cấp
     sell_when_full: bool = True           # hàng chờ đầy thì bán bớt
+    combine_items: bool = True            # M5: ghép đồ cho tướng của bài theo kế hoạch đồ
     pickup_orbs: bool = True
     carousel: bool = True
     orb_interval_s: float = Field(3.0, gt=0)

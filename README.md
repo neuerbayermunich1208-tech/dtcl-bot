@@ -16,7 +16,7 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
 | M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | xong |
 | M4 | Kinh tế, lên cấp, roll, ghép sao | xong |
-| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | đang làm: phần A (đội hình, lõi, nhật ký) xong; phần B (đồ, sao, vị trí) chờ ảnh mẫu |
+| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | đang làm: đội hình, lõi, nhật ký, ghép đồ, xếp vị trí xong; còn đọc sao |
 | M6 | Đa instance, GUI | chưa |
 
 ## Cài đặt (Windows)
@@ -215,8 +215,18 @@ Chọn lõi Commerce Core: lõi mạnh chung cho mọi bài
 
 Tắt đội hình: `game.use_comps: false` (bot quay về danh sách `wanted` như M4).
 
-**Phần B (đang làm):** đọc bệ đồ và ghép đồ đúng tướng chủ lực theo `items` của bài, đọc sao, xếp tướng
-theo `pos`, đổi tướng 2 sao lên bàn, chọn mảnh đồ ở vòng đi chợ theo `components`. Cần ảnh mẫu đồ và sao.
+**Ghép đồ** (`game.combine_items`). Bot đọc bệ đồ bên trái (10 ô, `item_bench` trong layout): ô có khung
+vàng đồng là có đồ, so với ảnh mẫu `assets/templates/items/` để biết mảnh gì. Theo `items` của bài (tướng chủ
+lực trước, rồi tank), khi bệ có đủ 2 mảnh của một món và tướng nhận đang ở trên bàn, bot kéo lần lượt 2 mảnh
+lên tướng đó. Kéo mà mảnh không rời bệ thì ngừng ghép tới vòng sau. Thiếu ảnh mẫu món nào thì bỏ qua món đó
+(hiện còn thiếu kiếm, gậy, xẻng, chảo).
+
+**Xếp vị trí.** Đưa tướng lên bàn thì ưu tiên tướng thuộc bài, đặt đúng ô `pos` của bài; ô đó có người thì
+đặt ô trống gần nhất. Tướng không ghi `pos`: tank đứng hàng đầu, chủ lực hàng cuối.
+
+**Đi chợ.** Mảnh đồ trong `components` của bài được ưu tiên trước bảng `priority` chung.
+
+**Còn làm:** đọc sao để đổi tướng 2 sao lên bàn (đã có ảnh mẫu 1 và 2 sao).
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 
