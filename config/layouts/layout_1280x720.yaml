@@ -1,0 +1,21 @@
+# Layout màn hình ĐTCL cho 1280x720.
+# Vùng: [x, y, rộng, cao] theo tỉ lệ 0–1. Điểm: [x, y] theo tỉ lệ 0–1.
+# Phần lớn giá trị được điền bằng tool calibrate:
+#   python -m tftbot calibrate --image <ảnh.png>
+# 1600x900 và 1920x1080 dùng chung file này (cùng tỉ lệ 16:9).
+
+base_resolution: [1280, 720]
+
+# Ngưỡng điểm khớp ảnh mẫu mặc định (0–1), dùng từ M2.
+match_threshold: 0.82
+
+# Dấu hiệu nhận ra từng màn hình (M2). Mỗi mục: template (trong assets/templates/) + roi.
+# Tên dự kiến: lobby, queue, accept, loading, carousel, planning, combat, augment, game_over.
+screens: {}
+
+# Điểm bấm của các nút (M2–M4).
+# Tên dự kiến: find_match, accept, play_again, exit_game, reroll, buy_xp, close_popup.
+buttons: {}
+
+# Vùng đọc OCR (M3). Tên dự kiến: gold, level, xp, hp, round.
+ocr_regions: {}

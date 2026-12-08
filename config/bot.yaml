@@ -1,0 +1,43 @@
+# Cấu hình chung của bot. Mọi đường dẫn tương đối tính từ thư mục gốc dự án.
+# Dấu \ trong đường dẫn Windows viết thành / (vd. "D:/Program Files/...").
+
+# Trình giả lập: ldplayer | mumu
+emulator: mumu
+
+# Thư mục cài MuMu Player 12 (có nx_main/MuMuManager.exe và nx_main/adb.exe).
+mumu_dir: "D:/Program Files/Netease/MuMuPlayer"
+
+# Thư mục cài LDPlayer 9 (chứa ldconsole.exe và adb.exe), dùng khi emulator: ldplayer.
+ldplayer_dir: "C:/LDPlayer/LDPlayer9"
+
+# Đường dẫn adb.exe. Để null thì tự tìm trong thư mục của trình giả lập.
+adb_path: null
+
+# Chỉ số máy (cột đầu của `python -m tftbot instances`). Danh sách rỗng = mọi máy đang chạy.
+instances: [0]
+
+# File layout. "auto" = chọn theo độ phân giải chụp được (config/layouts/layout_<WxH>.yaml),
+# không có thì dùng layout_1280x720.yaml và tự scale.
+layout: auto
+
+capture:
+  # raw: `exec-out screencap` không nén (nhanh nhất)
+  # png: `exec-out screencap -p` (chậm hơn nhưng chắc chắn tương thích)
+  method: raw
+  # Nếu raw lỗi thì tự chuyển sang png.
+  fallback_to_png: true
+
+input:
+  # swipe: `input swipe x1 y1 x2 y2 <ms>` (kéo thả có giữ, chạy trên mọi Android)
+  # draganddrop: `input draganddrop ...` (Android 7+, giữ lâu hơn trước khi kéo)
+  drag_method: swipe
+  default_drag_ms: 450
+
+adb:
+  command_timeout_s: 10
+  connect_retries: 3
+
+logging:
+  level: INFO
+  dir: logs
+  screenshot_on_error: true
