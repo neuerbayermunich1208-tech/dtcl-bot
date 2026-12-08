@@ -19,12 +19,16 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from typing import TYPE_CHECKING
 
 from tftbot.device.adb_client import AdbClient
 from tftbot.device.connect import connect_instance, make_console, pick_instances
 from tftbot.device.runner import CommandError
 from tftbot.utils.config_loader import BotConfig, ConfigError, load_bot_config, resolve_path
 from tftbot.utils.logging_setup import setup_logging
+
+if TYPE_CHECKING:
+    import numpy as np
 
 log = logging.getLogger("tftbot")
 
@@ -120,14 +124,11 @@ def cmd_run(cfg: BotConfig, args: argparse.Namespace) -> None:
     print(f"Bot dừng: {reason}")
 
 
-def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
-    """In màn hình nhận ra được từ một ảnh hoặc từ thiết bị (để kiểm tra ảnh mẫu)."""
-    import cv2
-
-    from tftbot.vision.layout import load_layout
-    from tftbot.vision.screen_detector import ScreenDetector
-
+def _load_images(cfg: BotConfig, args: argparse.Namespace) -> list[tuple[str, np.ndarray]]:
+    """Ảnh từ --image (tự mở rộng *, **) hoặc chụp từ thiết bị."""
     import glob
+
+    import cv2
 
     images = []
     if args.image:
@@ -140,7 +141,37 @@ def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
             images.append((path, img))
     else:
         images.append(("thiết bị", _client(cfg, args.instance).screenshot()))
-    for name, img in images:
+    return images
+
+
+def cmd_read(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In chỉ số đọc được (vàng, cấp, shop...) và thao tác bot sẽ làm, không bấm gì."""
+    from tftbot.app import make_brain
+    from tftbot.core.executor import DryRunExecutor
+    from tftbot.vision.layout import load_layout
+    from tftbot.vision.screen_detector import ScreenDetector
+
+    for name, img in _load_images(cfg, args):
+        layout = load_layout((img.shape[1], img.shape[0]), cfg.layout)
+        brain = make_brain(cfg, layout)
+        if brain is None:
+            raise CommandError("Không tạo được bộ đọc chỉ số (xem lỗi phía trên)")
+        screen = ScreenDetector(layout).detect(img).screen
+        st = brain.reader.read(img)
+        orbs = brain.orbs.find(img) if brain.orbs else []
+        units = brain.carousel.scan(img) if brain.carousel else []
+        dry = DryRunExecutor()
+        action = brain(screen, img, dry, layout)
+        print(f"{name}: [{screen.value}] {st.summary()}")
+        print(f"    quả cầu: {[o.center for o in orbs]} | tướng đi chợ: {len(units)} | bot sẽ làm: {action} {dry.actions}")
+
+
+def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In màn hình nhận ra được từ một ảnh hoặc từ thiết bị (để kiểm tra ảnh mẫu)."""
+    from tftbot.vision.layout import load_layout
+    from tftbot.vision.screen_detector import ScreenDetector
+
+    for name, img in _load_images(cfg, args):
         layout = load_layout((img.shape[1], img.shape[0]), cfg.layout)
         det = ScreenDetector(layout).detect(img)
         scores = ", ".join(f"{k}={v:.2f}" for k, v in sorted(det.scores.items(), key=lambda kv: -kv[1]))
@@ -198,6 +229,11 @@ def build_parser() -> argparse.ArgumentParser:
     dt.add_argument("--instance", type=int, default=0)
     dt.add_argument("--image", nargs="*", help="Một hoặc nhiều ảnh; bỏ trống thì chụp từ thiết bị")
     dt.set_defaults(func=cmd_detect)
+
+    rd = sub.add_parser("read", help="Xem bot đọc được chỉ số gì và định làm gì (không bấm)")
+    rd.add_argument("--instance", type=int, default=0)
+    rd.add_argument("--image", nargs="*", help="Một hoặc nhiều ảnh; bỏ trống thì chụp từ thiết bị")
+    rd.set_defaults(func=cmd_read)
 
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)

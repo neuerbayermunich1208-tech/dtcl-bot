@@ -1,0 +1,16 @@
+# Danh sách tướng mùa hiện tại (tên tiếng Anh như trong game) theo giá vàng.
+# Bot dùng file này để sửa lỗi OCR tên tướng trong shop và biết giá tướng.
+# Đổi mùa: chỉ cần sửa file này, không phải sửa code.
+# Nguồn: op.gg/tft/set/19 (Set 19 "Prismatic Tour", patch 19.1b, tháng 12/2026).
+set: 19
+champions:
+  1: [Elise, Gnar, Katarina, Kayn, Kennen, Kobuko, Lillia, Neeko, Olaf, Sett, Taric, Varus, Yunara, Ziggs, Zoe]
+  2: [Annie, Ashe, Camille, Ezreal, Gragas, Illaoi, Jax, Karthus, Lucian, Lulu, Lux, Nasus, Qiyana, Renata Glasc,
+      Renekton, Samira, Seraphine, Tristana]
+  3: [Amumu, Bard, Braum, Briar, Draven, Ekko, Evelynn, Galio, "K'Sante", "Kai'Sa", Malzahar, Senna, Swain, Syndra,
+      Tibbers, Viego]
+  4: [Ahri, Alistar, Alune, Aurora, Garen, Graves, Jhin, Jinx, Kayle, Leona, Locke, Mel, Shyvana, Thresh, Vayne, Wukong,
+      Xayah, Yasuo, Yone, Yorick, Yuumi, Zac]
+  5: [Akali, Aphelios, Dr. Mundo, Gwen, Janna, Lee Sin, Miss Fortune, Mordekaiser, Nidalee, Nunu & Willump, Pyke, Rell,
+      Taliyah, Teemo, Twisted Fate, Vi, Vladimir, Zeri]
+  7: [Baron Nashor, Rakan, Smeech, Sona]

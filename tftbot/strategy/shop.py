@@ -1,0 +1,146 @@
+"""Luật mua, bán tướng cơ bản (M3) và sổ theo dõi tướng bot đã mua.
+
+Phần này không đụng tới màn hình hay ADB nên test được hoàn toàn bằng dữ liệu giả.
+M4 sẽ thay phần giữ vàng/roll/lên cấp; M5 lấy danh sách tướng muốn mua từ đội hình meta.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from dataclasses import dataclass, field
+
+from tftbot.utils.config_loader import GameConfig
+from tftbot.vision.game_reader import Champion, GameState
+
+log = logging.getLogger(__name__)
+
+UNKNOWN = "?"  # ô hàng chờ có tướng nhưng bot không biết là ai (vd. tướng lấy ở vòng đi chợ)
+
+
+@dataclass
+class Roster:
+    """Sổ ghi tướng của mình: số bản đã mua theo tên, và tên ở từng ô hàng chờ."""
+
+    bench_size: int = 9
+    owned: Counter = field(default_factory=Counter)
+    bench: list[str | None] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if not self.bench:
+            self.bench = [None] * self.bench_size
+
+    def reset(self) -> None:
+        """Xóa sổ khi sang trận mới."""
+        self.owned.clear()
+        self.bench = [None] * self.bench_size
+
+    def sync(self, occupied: list[bool]) -> None:
+        """Khớp sổ với hàng chờ nhìn thấy: ô trống thì xóa tên, ô có tướng lạ thì ghi '?'."""
+        for i, occ in enumerate(occupied[: self.bench_size]):
+            if not occ:
+                self.bench[i] = None
+            elif self.bench[i] is None:
+                self.bench[i] = UNKNOWN
+
+    def bought(self, name: str, occupied: list[bool]) -> None:
+        """Ghi một lần mua (`occupied` là hàng chờ nhìn thấy trước khi mua).
+
+        Đủ 3 bản 1 sao thì game tự ghép: hai bản cũ biến mất. Nếu cả hai bản cũ ở hàng chờ thì
+        tướng 2 sao nằm ở ô của bản đầu tiên; nếu một bản đang ở bàn cờ thì tướng ghép ở bàn cờ.
+        """
+        self.owned[name] += 1
+        if self.owned[name] % 3 == 0:
+            slots = [i for i, n in enumerate(self.bench) if n == name][:2]
+            for i in slots:
+                self.bench[i] = None
+            if len(slots) == 2:
+                self.bench[slots[0]] = name
+            return
+        for i, occ in enumerate(occupied[: self.bench_size]):
+            if not occ and self.bench[i] is None:
+                self.bench[i] = name
+                return
+
+    def moved_to_board(self, slot: int) -> None:
+        """Một tướng ở hàng chờ đã được kéo lên bàn cờ."""
+        self.bench[slot] = None
+
+    def sold(self, slot: int) -> None:
+        """Đã bán tướng ở ô hàng chờ này."""
+        name = self.bench[slot]
+        if name and name != UNKNOWN and self.owned[name] > 0:
+            self.owned[name] -= 1
+        self.bench[slot] = None
+
+
+def bench_free(state: GameState) -> int:
+    """Số ô trống ở hàng chờ."""
+    return sum(1 for b in state.bench if not b) if state.bench else 0
+
+
+def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict[str, Champion]) -> list[int]:
+    """Chọn các ô shop nên mua, theo thứ tự ưu tiên.
+
+    - Tướng trong `cfg.wanted` trước, rồi tướng đã có bản (để lên sao), rồi tướng rẻ để lấp
+      bàn cờ ở đầu trận.
+    - Luôn giữ lại `cfg.reserve_gold`. Hàng chờ chỉ còn 1 ô thì chỉ mua bản thứ 3 (game tự ghép,
+      không tốn ô).
+    """
+    if state.gold is None or not state.shop_open:
+        return []
+    budget = state.gold - cfg.reserve_gold
+    free = bench_free(state)
+    stage = state.round[0] if state.round else 1
+    level = state.level or 1
+    units = state.board_units + sum(1 for b in state.bench if b)
+    counts = Counter(roster.owned)
+    wanted = set(cfg.wanted)
+
+    def rank(slot: int) -> tuple[int, int] | None:
+        name = state.shop[slot]
+        if not name:
+            return None
+        cost = champions[name].cost if name in champions else 99
+        if name in wanted:
+            return (0, cost)
+        if cfg.buy_pairs and counts[name] > 0:
+            return (1, cost)
+        if cfg.fill_board and stage <= cfg.fill_until_stage and units < level + 1 and cost <= cfg.fill_max_cost:
+            return (2, cost)
+        return None
+
+    ranked = sorted((r, i) for i in range(len(state.shop)) if (r := rank(i)) is not None)
+    picks: list[int] = []
+    for (_tier, cost), slot in ranked:
+        name = state.shop[slot]
+        assert name is not None
+        if cost > budget:
+            continue
+        completes = counts[name] % 3 == 2
+        # Luôn chừa 1 ô trống ở hàng chờ: nếu mua cho đầy thì nhịp sau bot lại bán chính tướng
+        # vừa mua (ít bản nhất), thành vòng mua-bán mất vàng.
+        if free <= 1 and not completes:
+            continue
+        picks.append(slot)
+        budget -= cost
+        counts[name] += 1
+        units += 0 if completes else 1
+        free -= 0 if completes else 1
+    return picks
+
+
+def pick_sell(roster: Roster, cfg: GameConfig, champions: dict[str, Champion]) -> int | None:
+    """Chọn ô hàng chờ nên bán khi hàng chờ đầy: tướng không nằm trong danh sách muốn,
+    ít bản nhất, rẻ nhất. Tướng lạ ('?') chỉ bán khi không còn lựa chọn nào khác."""
+    best: tuple[tuple[int, int, int], int] | None = None
+    for i, name in enumerate(roster.bench):
+        if name is None or name in cfg.wanted:
+            continue
+        if name == UNKNOWN:
+            key = (1, 0, 0)
+        else:
+            key = (0, roster.owned[name], champions[name].cost if name in champions else 9)
+        if best is None or key < best[0]:
+            best = (key, i)
+    return best[1] if best else None

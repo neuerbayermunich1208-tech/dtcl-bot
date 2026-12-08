@@ -13,8 +13,8 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | Mốc | Nội dung | Trạng thái |
 | --- | --- | --- |
 | M1 | Kết nối ADB, chụp màn hình, tool calibrate | xong |
-| M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | đang làm (code xong, chờ ảnh mẫu) |
-| M3 | OCR vàng/cấp/máu/shop, mua bán tướng cơ bản | chưa |
+| M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
+| M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | đang làm (code xong, chờ chạy thử) |
 | M4 | Kinh tế, lên cấp, roll, ghép sao | chưa |
 | M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | chưa |
 | M6 | Đa instance, GUI | chưa |
@@ -127,6 +127,35 @@ python -m tftbot run --instance 0 --games 1    # chơi thật 1 trận
 - Bot tự bấm lại khi màn hình không đổi, tự đóng popup/bấm Back khi kẹt, và dừng kèm ảnh lỗi
   trong `logs/instance0/` nếu vẫn kẹt.
 - Giới hạn số trận, thời gian chạy, nghỉ giữa trận, độ trễ và độ lệch chạm: xem `config/bot.yaml`.
+
+## M3: chơi cơ bản trong trận
+
+Cài thêm thư viện OCR (lần chạy đầu tự tải mô hình khoảng 15 MB):
+
+```powershell
+pip install -r requirements.txt --retries 10
+```
+
+Xem bot đọc được gì và định làm gì, không bấm:
+
+```powershell
+python -m tftbot read                                    # chụp từ máy giả lập
+python -m tftbot read --image "tests/fixtures/screens/planning_*.png"
+```
+
+Mỗi nhịp bot làm tối đa một thao tác, theo thứ tự: mở shop nếu đang đóng, bán bớt khi hàng chờ đầy,
+mua tướng, kéo tướng từ hàng chờ lên bàn cờ khi bàn còn chỗ theo cấp, rồi đi nhặt quả cầu đồ rơi.
+Khi đang giao tranh (thấy thanh máu đỏ trên bàn) bot chỉ mua và nhặt đồ. Ở vòng đi chợ, bot chạy
+tới tướng mang đồ thành phần ưu tiên nhất (`data/items.yaml`), chưa có ảnh mẫu đồ thì chọn tướng
+gần giữa nhất. Chỉnh trong mục `game:` của `config/bot.yaml`; `game.enabled: false` để chỉ điều hướng.
+
+Dữ liệu mùa nằm trong `data/champions.yaml` (tên + giá tướng) và `data/items.yaml` (đồ thành phần).
+Đổi mùa chỉ cần sửa hai file này.
+
+Cần chụp thêm để hoàn thiện:
+- Danh sách người chơi bên phải **không che** để đo vùng máu (`ocr_regions.hp`).
+- Biểu tượng 10 đồ thành phần ở vòng đi chợ, cắt bằng calibrate (phím `t`) vào `assets/templates/items/`.
+- Kiểm tra lại tọa độ ô bàn cờ (`board.hexes`) và ô bán (`sell_drop`) bằng `python -m tftbot drag --ratio`.
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 

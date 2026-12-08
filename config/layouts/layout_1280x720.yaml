@@ -51,6 +51,46 @@ buttons:
   reroll: [0.945, 0.7]
   buy_xp: [0.055, 0.889]
   close_popup_ingame: [0.846, 0.185]
+  open_shop: [0.945, 0.9]       # bấm vào ô vàng góc dưới phải để mở shop khi shop đang đóng
 
-# Vùng đọc OCR (M3). Tên dự kiến: gold, level, xp, hp, round.
-ocr_regions: {}
+# Vùng đọc OCR (M3). hp chưa đo được vì ảnh mẫu đã che danh sách người chơi; thiếu thì bot bỏ qua máu.
+ocr_regions:
+  gold: [0.925, 0.86, 0.07, 0.085]
+  level: [0.082, 0.905, 0.034, 0.07]
+  xp: [0.02, 0.77, 0.09, 0.045]
+  round: [0.31, 0.0, 0.115, 0.055]
+  # hp: CHƯA đặt. Máu nằm trong bảng người chơi bên phải, xếp theo máu nên dòng của mình đổi chỗ
+  # (đo 2026-12-08: lúc đứng dòng 1, lúc dòng 4, lúc cuối). Cần tìm dòng có tên mình rồi mới đọc số;
+  # một vùng cố định sẽ đọc nhầm máu người khác.
+
+# Shop (M3): 5 ô, đánh số từ trái sang. names = vùng tên tướng, buy = điểm bấm để mua.
+shop:
+  names: [
+    [0.2364, 0.295, 0.125, 0.055],
+    [0.3887, 0.295, 0.125, 0.055],
+    [0.5410, 0.295, 0.125, 0.055],
+    [0.6933, 0.295, 0.125, 0.055],
+    [0.8456, 0.295, 0.125, 0.055]]
+  buy: [[0.3064, 0.17], [0.4587, 0.17], [0.6110, 0.17], [0.7633, 0.17], [0.9156, 0.17]]
+
+# Hàng chờ 9 ô (M3): điểm giữa thân tướng; thanh máu nằm ngay phía trên.
+bench:
+  slots: [[0.1906, 0.865], [0.2676, 0.865], [0.3446, 0.865], [0.4216, 0.865], [0.4986, 0.865], [0.5756, 0.865], [0.6526, 0.865], [0.7296, 0.865], [0.8066, 0.865]]
+  bar_band: [0.10, 0.77, 0.75, 0.09]   # dải tìm thanh máu của tướng ở hàng chờ
+# Bàn cờ phía mình: 4 hàng x 7 ô, hàng 0 là hàng trên cùng (gần địch), hàng 3 sát hàng chờ.
+# Giá trị đang là ước lượng từ ảnh mẫu; nên kiểm tra lại bằng calibrate.
+board:
+  bar_band: [0.22, 0.12, 0.62, 0.64]   # dải tìm thanh máu của tướng trên bàn cờ
+  hexes:
+    - [[0.2560, 0.465], [0.3373, 0.465], [0.4186, 0.465], [0.4999, 0.465], [0.5812, 0.465], [0.6625, 0.465], [0.7438, 0.465]]
+    - [[0.2970, 0.555], [0.3783, 0.555], [0.4596, 0.555], [0.5409, 0.555], [0.6222, 0.555], [0.7035, 0.555], [0.7848, 0.555]]
+    - [[0.2560, 0.645], [0.3373, 0.645], [0.4186, 0.645], [0.4999, 0.645], [0.5812, 0.645], [0.6625, 0.645], [0.7438, 0.645]]
+    - [[0.2970, 0.735], [0.3783, 0.735], [0.4596, 0.735], [0.5409, 0.735], [0.6222, 0.735], [0.7035, 0.735], [0.7848, 0.735]]
+# Thả tướng vào đây để bán: khi đang cầm tướng, hai góc dưới (nút Buy XP và ô vàng) thành thùng rác "1g".
+# Đo trên máy thật 2026-12-08; thả vào khu shop phía trên KHÔNG bán được.
+sell_drop: [0.955, 0.89]
+
+# Vùng tìm quả cầu đồ rơi trên bàn cờ (bỏ cột bệ đồ bên trái).
+orb_roi: [0.26, 0.12, 0.56, 0.70]
+# Vùng tìm tướng ở vòng đi chợ.
+carousel_roi: [0.18, 0.05, 0.64, 0.75]

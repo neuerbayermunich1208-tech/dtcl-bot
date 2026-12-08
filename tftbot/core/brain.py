@@ -1,0 +1,305 @@
+"""Bộ não trong trận (M3): đọc chỉ số, mua/bán tướng, đưa tướng lên bàn, nhặt đồ, đi chợ.
+
+`InGameBrain` được gắn vào `GameFlow.in_game_handler`. Mỗi nhịp nó làm **tối đa một thao tác**,
+để nhịp sau đọc lại màn hình và kiểm tra thao tác vừa rồi có tác dụng không.
+
+Thứ tự ưu tiên ở giai đoạn chuẩn bị: mở shop → bán khi hàng chờ đầy → mua → đưa tướng lên bàn
+→ nhặt quả cầu. Khi đang giao tranh chỉ mua và nhặt quả cầu (game không cho xếp tướng lúc đó).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from tftbot.core.executor import Executor
+from tftbot.strategy.shop import Roster, pick_sell, plan_buys
+from tftbot.utils.config_loader import GameConfig, load_yaml
+from tftbot.vision.game_reader import Champion, GameReader, GameState
+from tftbot.vision.layout import Layout
+from tftbot.vision.objects import CarouselScanner, CarouselUnit, MultiMatcher, OrbFinder
+from tftbot.vision.screen_detector import Screen
+
+log = logging.getLogger(__name__)
+
+# Thứ tự ô bàn cờ để đặt tướng (hàng, cột): hàng giữa trước, từ giữa ra hai bên.
+PLACE_ORDER: list[tuple[int, int]] = [
+    (r, c) for r in (1, 2, 0, 3) for c in (3, 2, 4, 1, 5, 0, 6)
+]
+
+
+@dataclass(frozen=True)
+class ItemInfo:
+    """Đồ thành phần: tên, ảnh mẫu, độ ưu tiên ở vòng đi chợ (nhỏ = ưu tiên)."""
+
+    key: str
+    name: str
+    template: str
+    priority: int
+
+
+def load_items(path: str) -> list[ItemInfo]:
+    """Nạp danh sách đồ thành phần từ `data/items.yaml`."""
+    data = load_yaml(path)
+    out = []
+    for key, v in (data.get("components") or {}).items():
+        out.append(ItemInfo(key, v.get("name", key), v.get("template", ""), int(v.get("priority", 9))))
+    return out
+
+
+@dataclass
+class InGameBrain:
+    """Xử lý các màn hình trong trận."""
+
+    layout: Layout
+    reader: GameReader
+    cfg: GameConfig
+    champions: dict[str, Champion]
+    items: list[ItemInfo] = field(default_factory=list)
+    clock: Callable[[], float] = time.monotonic
+    orbs: OrbFinder | None = None
+    carousel: CarouselScanner | None = None
+    item_matcher: MultiMatcher | None = None
+
+    roster: Roster = field(default_factory=Roster)
+    last_state: GameState | None = None
+    _last_open_shop: float = -1e9
+    _last_orb: float = -1e9
+    _blocked_hexes: set[tuple[int, int]] = field(default_factory=set)
+    _pending_place: tuple[tuple[int, int], int] | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo)
+    _last_round: tuple[int, int] | None = None
+    _pending_buy: tuple | None = None  # (ô shop, tên, vàng lúc bấm, sổ hàng chờ cũ, số bản cũ)
+    _buy_blocked: bool = False
+    _buy_blocked_round: tuple[int, int] | None = None
+    _board_round: tuple[int, int] | None = None
+    _board_est: int = 0  # số tướng trên bàn ước tính trong vòng hiện tại
+
+    def __post_init__(self) -> None:
+        if self.orbs is None:
+            self.orbs = OrbFinder(self.layout)
+        if self.carousel is None:
+            self.carousel = CarouselScanner(self.layout)
+        if self.item_matcher is None:
+            self.item_matcher = MultiMatcher(scales=(1.0,))
+
+    # ---- vòng đời ------------------------------------------------------------------------
+
+    def reset(self) -> None:
+        """Gọi khi sang trận mới."""
+        self.roster.reset()
+        self._blocked_hexes.clear()
+        self._pending_place = None
+        self._pending_buy = None
+        self._buy_blocked = False
+        self._last_round = None
+        self.last_state = None
+        log.info("Bộ não: bắt đầu trận mới")
+
+    def __call__(self, screen: Screen, image: np.ndarray, executor: Executor, layout: Layout) -> str:
+        if screen is Screen.AUGMENT:
+            return self._augment(executor)
+        if not self.cfg.enabled:
+            return "wait"
+        if screen is Screen.CAROUSEL:
+            return self._carousel(image, executor) if self.cfg.carousel else "wait"
+        if screen in (Screen.PLANNING, Screen.COMBAT):
+            return self._board_phase(screen, image, executor)
+        return "wait"
+
+    # ---- từng màn hình -------------------------------------------------------------------
+
+    def _augment(self, executor: Executor) -> str:
+        try:
+            x, y = self.layout.point("buttons.augment_middle")
+        except KeyError:
+            return "wait"
+        executor.tap(x, y, "chọn lõi giữa", think=True)
+        return "tap:buttons.augment_middle"
+
+    def _board_phase(self, screen: Screen, image: np.ndarray, executor: Executor) -> str:
+        st = self.reader.read(image)
+        self._track_round(st)
+        if self.last_state is None or st.summary() != self.last_state.summary():
+            log.info("Trạng thái: %s", st.summary())
+        self.last_state = st
+        if st.bench and st.enemies == 0:
+            self.roster.sync(st.bench)
+        elif st.bench:
+            # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
+            st.bench = [n is not None for n in self.roster.bench]
+        if st.round is not None and st.round != self._board_round:
+            self._board_round, self._board_est = st.round, 0
+        if st.enemies == 0:
+            self._board_est = max(self._board_est, st.board_units)
+        self._check_pending_buy(st)
+        self._check_pending_place(st)
+        now = self.clock()
+        # Có quân địch/quái trên bàn = đang giao tranh (kể cả khi shop mở che mất chữ Combat):
+        # không kéo thả tướng, vì game không cho và thanh máu hàng chờ bị ẩn.
+        planning = screen is Screen.PLANNING and st.enemies == 0
+
+        if not st.shop_open and planning and now - self._last_open_shop >= self.cfg.open_shop_interval_s:
+            if (pt := self._pt("buttons.open_shop")) is not None:
+                self._last_open_shop = now
+                executor.tap(*pt, "mở shop")
+                return "open_shop"
+
+        if planning and self.cfg.sell_when_full and st.bench and all(st.bench):
+            slot = pick_sell(self.roster, self.cfg, self.champions)
+            if slot is not None and (act := self._sell(slot, executor)):
+                return act
+
+        buys = plan_buys(st, self.roster, self.cfg, self.champions) if not self._buy_blocked else []
+        if buys:
+            return self._buy(buys[0], st, executor)
+
+        if planning and self.cfg.place_units and (act := self._place(st, executor)):
+            return act
+
+        if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s:
+            assert self.orbs is not None
+            found = self.orbs.find(image)
+            if found:
+                self._last_orb = now
+                target = found[0].center
+                executor.tap(*target, f"nhặt quả cầu ({len(found)} quả)")
+                return "pickup_orb"
+        return "wait"
+
+    def _carousel(self, image: np.ndarray, executor: Executor) -> str:
+        assert self.carousel is not None
+        units = self.carousel.scan(image)
+        if not units:
+            return "wait"
+        unit = self.choose_carousel_unit(image, units)
+        executor.tap(*unit.target, f"đi chợ: chạy tới tướng mang {unit.item or 'đồ chưa rõ'}")
+        return "carousel"
+
+    # ---- thao tác chi tiết -----------------------------------------------------------------
+
+    def _pt(self, key: str) -> tuple[int, int] | None:
+        try:
+            return self.layout.point(key)
+        except KeyError:
+            return None
+
+    def _track_round(self, st: GameState) -> None:
+        if st.round and self._last_round and st.round < self._last_round and st.round[0] == 1:
+            self.reset()  # vòng quay lại 1-x: trận mới mà bot không thấy màn hình hết trận
+        if st.round:
+            self._last_round = st.round
+
+    def _buy(self, slot: int, st: GameState, executor: Executor) -> str:
+        name = st.shop[slot]
+        assert name is not None
+        pt = self.layout.ratio_to_point(self.layout.raw("shop.buy")[slot])
+        executor.tap(*pt, f"mua {name} (ô {slot + 1}, còn {st.gold} vàng)")
+        self._pending_buy = (slot, name, st.gold, list(self.roster.bench), self.roster.owned[name])
+        self.roster.bought(name, st.bench)
+        return f"buy:{name}"
+
+    def _check_pending_buy(self, st: GameState) -> None:
+        """Mua mà vàng không giảm và tướng vẫn nằm trong shop = mua hụt (thường vì hàng chờ đầy).
+
+        Khi đó hoàn lại sổ ghi và tạm ngừng mua tới khi hàng chờ có chỗ trống hoặc sang vòng mới,
+        để không bấm mãi vào một ô shop."""
+        if self._buy_blocked and (st.round != self._buy_blocked_round or self._bench_has_room(st)):
+            self._buy_blocked = False
+        if self._pending_buy is None:
+            return
+        slot, name, gold, bench, owned = self._pending_buy
+        self._pending_buy = None
+        if st.gold is None or gold is None or not st.shop_open:
+            return
+        if st.gold >= gold and st.shop[slot] == name:
+            log.info("Mua %s không được (vàng không giảm): tạm ngừng mua", name)
+            self.roster.bench = bench
+            self.roster.owned[name] = owned
+            self._buy_blocked = True
+            self._buy_blocked_round = st.round
+
+    def _bench_has_room(self, st: GameState) -> bool:
+        return st.enemies == 0 and bool(st.bench) and not all(st.bench)
+
+    def _sell(self, slot: int, executor: Executor) -> str | None:
+        drop = self._pt("sell_drop")
+        if drop is None:
+            return None
+        src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
+        executor.drag(*src, *drop, f"bán {self.roster.bench[slot]} (ô chờ {slot + 1})")
+        self.roster.sold(slot)
+        return f"sell:{slot}"
+
+    def _check_pending_place(self, st: GameState) -> None:
+        if self._pending_place is None:
+            return
+        hex_, before = self._pending_place
+        self._pending_place = None
+        if st.board_units <= before:
+            # tướng không lên bàn (ô đã có tướng hoặc kéo trượt): lần sau thử ô khác
+            self._blocked_hexes.add(hex_)
+            self._board_est = max(before, st.board_units)
+
+    def _place(self, st: GameState, executor: Executor) -> str | None:
+        level = st.level or 0
+        # Thanh máu hay bị che nên số tướng đếm được lúc lên lúc xuống; dùng số lớn nhất trong
+        # vòng này cộng số lần đã kéo, để không kéo đè lên ô có tướng (game sẽ đổi chỗ hai tướng).
+        if not st.bench or max(st.board_units, self._board_est) >= level:
+            return None
+        slot = next((i for i, occ in enumerate(st.bench) if occ), None)
+        if slot is None:
+            return None
+        try:
+            hexes = self.layout.raw("board.hexes")
+        except KeyError:
+            return None
+        target = next((h for h in PLACE_ORDER if h not in self._blocked_hexes), None)
+        if target is None:
+            return None
+        r, c = target
+        src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
+        dst = self.layout.ratio_to_point(hexes[r][c])
+        executor.drag(*src, *dst, f"đưa tướng ô chờ {slot + 1} lên bàn (hàng {r + 1}, cột {c + 1})")
+        self._blocked_hexes.add(target)  # ô này giờ đã có tướng
+        self._pending_place = (target, st.board_units)
+        self._board_est = max(st.board_units, self._board_est) + 1
+        self.roster.moved_to_board(slot)
+        return f"place:{slot}->{r},{c}"
+
+    def identify_item(self, image: np.ndarray, unit: CarouselUnit) -> ItemInfo | None:
+        """So biểu tượng đồ của một tướng ở vòng đi chợ với ảnh mẫu đồ thành phần."""
+        assert self.item_matcher is not None
+        crop = unit.item_rect.crop(image)
+        if crop.size == 0:
+            return None
+        best: tuple[float, ItemInfo] | None = None
+        for it in self.items:
+            if not it.template or not self.item_matcher.available(it.template):
+                continue
+            tpl = self.item_matcher._load(it.template)
+            tpl = cv2.resize(tpl, (crop.shape[1], crop.shape[0]), interpolation=cv2.INTER_AREA)
+            score = float(cv2.matchTemplate(crop, tpl, cv2.TM_CCOEFF_NORMED).max())
+            if score >= 0.6 and (best is None or score > best[0]):
+                best = (score, it)
+        return best[1] if best else None
+
+    def choose_carousel_unit(self, image: np.ndarray, units: list[CarouselUnit]) -> CarouselUnit:
+        """Chọn tướng mang đồ ưu tiên nhất; không nhận ra đồ nào thì chọn tướng gần giữa nhất."""
+        h, w = image.shape[:2]
+        cx, cy = w / 2, h * 0.45
+
+        def dist(u: CarouselUnit) -> float:
+            return ((u.target[0] - cx) ** 2 + (u.target[1] - cy) ** 2) ** 0.5
+
+        scored = []
+        for u in units:
+            it = self.identify_item(image, u)
+            labeled = CarouselUnit(u.item_rect, u.target, it.name if it else None)
+            scored.append(((it.priority if it else 99, dist(u)), labeled))
+        scored.sort(key=lambda x: x[0])
+        return scored[0][1]
