@@ -5,10 +5,10 @@ requires: {Ashe: 2}
 units:
   Ashe:   {role: carry, core: true, pos: [4, 7], items: [Infinity Edge, Last Whisper, Deathblade]}
   Lulu:   {role: support, core: true, pos: [4, 6], items: [Spear of Shojin, "Archangel's Staff", Blue Buff]}
-  Annie:  {role: tank, core: true, pos: [1, 3], items: [Gargoyle Stoneplate, Crownguard, "Warmog's Armor"]}
+  Annie:  {role: tank, core: true, pos: [1, 6], items: [Gargoyle Stoneplate, Crownguard, "Warmog's Armor"]}
   Taric:  {role: tank, pos: [1, 4], items: ["Warmog's Armor", Gargoyle Stoneplate, Sunfire Cape]}
   Zac:    {role: tank, pos: [1, 5]}
-  Yorick: {role: tank, pos: [1, 2]}
+  Yorick: {role: tank, pos: [1, 1]}
   Syndra: {role: support, pos: [4, 3]}
   Ziggs:  {role: support, pos: [4, 2]}
 early: [Ashe, Ziggs, Kobuko, Renekton, Lulu, Annie]

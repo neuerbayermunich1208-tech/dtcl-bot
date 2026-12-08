@@ -3,8 +3,8 @@ tier: A
 profile: fast8
 units:
   Vayne:        {role: carry, core: true, pos: [4, 7], items: ["Guinsoo's Rageblade", "Kraken's Fury", Last Whisper]}
-  Graves:       {role: carry, core: true, pos: [1, 6], items: ["Sterak's Gage", Hand of Justice, "Striker's Flail"]}
-  Zac:          {role: tank, core: true, pos: [1, 3], items: [Gargoyle Stoneplate, Spirit Visage, Crownguard]}
+  Graves:       {role: carry, core: true, pos: [1, 2], items: ["Sterak's Gage", Hand of Justice, "Striker's Flail"]}
+  Zac:          {role: tank, core: true, pos: [1, 6], items: [Gargoyle Stoneplate, Spirit Visage, Crownguard]}
   Yorick:       {role: tank, pos: [1, 4]}
   Taric:        {role: tank, pos: [1, 5]}
   Olaf:         {role: tank, pos: [1, 1]}

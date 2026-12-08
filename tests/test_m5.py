@@ -743,3 +743,15 @@ def test_planner_locks_comp_on_lose_streak() -> None:
     assert p.current is a  # thua chuỗi 3: chốt bài
     p.update((3, 3), many_vi, [], streak=0)
     assert p.current is b_
+
+
+def test_main_tank_on_same_side_as_main_carry() -> None:
+    # dpei, "TFT Positioning Explained": không biết đối thủ thì tank chính đứng cùng phía chủ lực
+    champs = load_champions("data/champions.yaml")
+    completed = (load_yaml("data/items.yaml").get("completed") or {}).keys()
+    for c in load_comps("data/comps", champs, completed, EconomyConfig().profiles):
+        carry = c.units[c.carries[0]]
+        tank = next((u for u in c.units.values() if u.role == "tank" and u.core), None)
+        if tank is None or carry.pos is None or tank.pos is None or carry.pos[0] == 1 or carry.pos[1] == 4:
+            continue  # chủ lực cận chiến hoặc đứng giữa: không có phía
+        assert (carry.pos[1] - 4) * (tank.pos[1] - 4) > 0, c.key

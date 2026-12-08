@@ -82,6 +82,15 @@ Nguồn: video "FLOWCHART LEO RANK MÙA 19" (youtube.com/watch?v=CPQrwzmMTzc), �
 | Fast 9 Zeri Vlad (cần kích Smeech) | chưa có file bài |
 | Tránh Bitpop, Rock + Virus, Sona cấp 10, Yasuo/Yone, K/DA | bot không có các bài này |
 
+## 8. Vị trí (dpei, "TFT Positioning Explained", youtube.com/watch?v=TXhQgEB6NS4, đọc phụ đề)
+
+| Nguyên tắc | Bot |
+|---|---|
+| Tank chính chết trước, chủ lực chết sau cùng | có (tank hàng 1, chủ lực góc sau) |
+| Không xem được đối thủ: tank chính cùng phía chủ lực; tank thứ hai ở mép bên kia | **mới**: sửa `pos` của 7 bài, có test kiểm tra |
+| Chủ lực cận chiến đứng mép để vòng ra sau địch | **mới**: Qiyana ở hàng 1 cột 7 |
+| Đầu trận đứng dồn, giữa/cuối trận giãn ra tránh chiêu diện rộng | một phần (vị trí của bài đã giãn); chưa đổi theo giai đoạn |
+
 ## Nguồn
 
 - https://seemeta.com/en/tft/set-19/best-comps , https://seemeta.com/en/tft/set-19/tier-list
