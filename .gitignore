@@ -6,3 +6,4 @@ logs/*
 !logs/.gitkeep
 screenshots/
 .pytest_cache/
+recordings/

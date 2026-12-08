@@ -8,6 +8,7 @@ Ví dụ:
     python -m tftbot tap --instance 0 --ratio 0.5 0.5
     python -m tftbot drag --instance 0 300 500 600 400 --ms 500
     python -m tftbot calibrate --image lobby.png
+    python -m tftbot record --instance 0 --interval 2
 """
 
 from __future__ import annotations
@@ -85,6 +86,17 @@ def cmd_drag(cfg: BotConfig, args: argparse.Namespace) -> None:
     print(f"Đã kéo {x1:.0f},{y1:.0f} -> {x2:.0f},{y2:.0f}")
 
 
+def cmd_record(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Tự chụp màn hình định kỳ trong lúc người chơi chơi tay."""
+    from datetime import datetime
+
+    from tftbot.tools.recorder import record
+
+    client = _client(cfg, args.instance)
+    out = resolve_path(args.out) / f"{datetime.now():%Y%m%d_%H%M}"
+    record(client, out, args.interval, args.minutes, args.threshold)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tạo bộ phân tích tham số dòng lệnh."""
     p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer/MuMu")
@@ -117,6 +129,14 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("x1", "y1", "x2", "y2"):
         d.add_argument(name, type=float)
     d.set_defaults(func=cmd_drag)
+
+    r = sub.add_parser("record", help="Tự chụp màn hình định kỳ (chỉ chụp, không bấm)")
+    r.add_argument("--instance", type=int, default=0)
+    r.add_argument("--interval", type=float, default=2.0, help="Số giây giữa hai lần chụp")
+    r.add_argument("--minutes", type=float, default=45.0, help="Tự dừng sau số phút này")
+    r.add_argument("--threshold", type=float, default=0.03, help="Bỏ ảnh khác ảnh trước ít hơn mức này (0–1)")
+    r.add_argument("--out", default="recordings")
+    r.set_defaults(func=cmd_record)
 
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)
