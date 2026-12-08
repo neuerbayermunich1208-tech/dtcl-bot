@@ -251,10 +251,12 @@ class InGameBrain:
         if not st.shop_open and now - self._last_hp_read >= HP_INTERVAL_S:
             self._last_hp_read = now
             if self.own_name is None:
-                if st.enemies == 0:
-                    self.own_name = self.reader.find_own_name(image)
-                    if self.own_name:
-                        log.info("Tên mình trong trận: %s", self.own_name)
+                # Thanh xanh dương nhạt chỉ có dưới linh thú của mình (của đối thủ màu khác),
+                # nên đọc được cả lúc giao tranh. Bot hay mở shop ngay lúc chuẩn bị nên phải
+                # tận dụng những lúc shop đóng này.
+                self.own_name = self.reader.find_own_name(image)
+                if self.own_name:
+                    log.info("Tên mình trong trận: %s", self.own_name)
             else:
                 hp = self.reader.read_hp(image, self.own_name)
                 if hp is not None:
