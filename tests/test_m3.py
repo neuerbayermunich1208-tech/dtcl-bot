@@ -469,3 +469,19 @@ def test_hp_needs_two_equal_reads(layout) -> None:  # type: ignore[no-untyped-de
         brain._update_hp(st, np.zeros((720, 1280, 3), np.uint8), now=t[0])
         seen.append(st.hp)
     assert seen == [None, None, 100, 100, 100, 100, 100, 100, 90, 90, 41]  # None = bảng bị shop che
+
+
+def test_own_name_saved_after_hp_confirmed_and_reloaded(layout, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    f = tmp_path / "own_name.txt"
+    brain, t = make_brain(layout, [state(shop_open=False)])
+    brain.use_name_file(f)
+    assert brain.own_name is None
+    brain.own_name = "Me"
+    brain.reader.read_hp = lambda image, name: 80  # type: ignore[method-assign]
+    for _ in range(2):
+        t[0] += 10
+        brain._update_hp(state(shop_open=False), np.zeros((720, 1280, 3), np.uint8), now=t[0])
+    assert f.read_text(encoding="utf-8") == "Me"
+    other, _ = make_brain(layout, [state()])
+    other.use_name_file(f)
+    assert other.own_name == "Me"

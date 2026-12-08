@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import time
 from typing import TYPE_CHECKING
 
@@ -74,6 +75,10 @@ def run_bot(
     session = Session(cfg.session)
     pending_break = {"value": False}
     brain = make_brain(cfg, layout)
+    if brain is not None:
+        # Tên mình học được (đã đọc ra máu) lưu trong thư mục log, không commit, để trận sau dùng
+        # ngay: nhãn tên trên linh thú không phải lúc nào cũng hiện.
+        brain.use_name_file(Path(log_dir) / "own_name.txt")
     handler: InGameHandler = brain if brain is not None else idle_in_game
 
     def game_done() -> None:

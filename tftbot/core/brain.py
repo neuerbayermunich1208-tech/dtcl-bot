@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 import cv2
@@ -86,6 +87,7 @@ class InGameBrain:
     own_name: str | None = None  # tên mình trong trận, học từ nhãn trên đầu linh thú
     hp: int | None = None
     _last_hp_read: float = -1e9
+    _name_file: Path | None = None  # nơi lưu tên mình đã xác nhận (đọc ra máu)
     _hp_raw: int | None = None  # lần đọc máu gần nhất, chưa xác nhận
     _max_level: int = 0
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
@@ -331,6 +333,30 @@ class InGameBrain:
             self._buy_blocked = True
             self._buy_blocked_round = st.round
 
+    def use_name_file(self, path: Path) -> None:
+        """Nạp tên mình đã lưu từ lần chạy trước; tên mới xác nhận sẽ được ghi vào file này."""
+        self._name_file = path
+        try:
+            name = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return
+        if name:
+            self.own_name = name
+            log.info("Tên mình (đã lưu): %s", name)
+
+    def _save_name(self) -> None:
+        if self._name_file is None or not self.own_name:
+            return
+        try:
+            if self._name_file.read_text(encoding="utf-8").strip() == self.own_name:
+                return
+        except OSError:
+            pass
+        try:
+            self._name_file.write_text(self.own_name, encoding="utf-8")
+        except OSError as exc:
+            log.warning("Không lưu được tên mình: %s", exc)
+
     def _update_hp(self, st: GameState, image: np.ndarray, now: float) -> None:
         """Đọc máu của mình, thưa thôi (mỗi lần OCR cả bảng mất ~1 giây). Shop mở thì bảng bị che."""
         if now - self._last_hp_read < HP_INTERVAL_S:
@@ -354,6 +380,7 @@ class InGameBrain:
                 if hp == self._hp_raw and hp != self.hp:
                     log.info("Máu: %s", hp)
                     self.hp = hp
+                    self._save_name()  # tên đúng: đã tìm ra dòng máu của mình hai lần
                 self._hp_raw = hp
         st.hp = self.hp
 
