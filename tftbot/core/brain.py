@@ -84,6 +84,7 @@ class InGameBrain:
     own_name: str | None = None  # tên mình trong trận, học từ nhãn trên đầu linh thú
     hp: int | None = None
     _last_hp_read: float = -1e9
+    _hp_raw: int | None = None  # lần đọc máu gần nhất, chưa xác nhận
     _max_level: int = 0
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
@@ -112,6 +113,7 @@ class InGameBrain:
         self._last_round = None
         self.last_state = None
         self._max_level = 0
+        self._hp_raw = None
         self.hp = None  # giữ own_name: cùng tài khoản thì tên không đổi giữa các trận
         log.info("Bộ não: bắt đầu trận mới")
 
@@ -271,10 +273,14 @@ class InGameBrain:
         elif not st.shop_open:  # shop mở thì che bảng người chơi
             self._last_hp_read = now
             hp = self.reader.read_hp(image, self.own_name)
+            # OCR đôi khi đọc sót một chữ số (thấy thật: 100 thành 10 rồi 1, làm bot tưởng sắp chết
+            # và roll cứu máu). Chỉ nhận số máu khi hai lần đọc được (bỏ qua lần bảng bị che) ra
+            # cùng một số.
             if hp is not None:
-                if hp != self.hp:
+                if hp == self._hp_raw and hp != self.hp:
                     log.info("Máu: %s", hp)
-                self.hp = hp
+                    self.hp = hp
+                self._hp_raw = hp
         st.hp = self.hp
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:

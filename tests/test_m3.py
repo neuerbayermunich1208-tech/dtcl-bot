@@ -454,3 +454,18 @@ def test_reader_on_real_screens(layout, name, gold, level, xp, rnd, shop) -> Non
         assert not st.shop_open
     else:
         assert st.shop[:4] == shop  # ô 5 bị che trong ảnh mẫu
+
+
+def test_hp_needs_two_equal_reads(layout) -> None:  # type: ignore[no-untyped-def]
+    # thấy thật: OCR đọc 100 thành 10 rồi 1, làm bot tưởng sắp chết
+    brain, t = make_brain(layout, [state(shop_open=False)])
+    brain.own_name = "Me"
+    reads = iter([100, None, 100, 10, 100, 1, 90, None, 90, 41, 41])
+    brain.reader.read_hp = lambda image, name: next(reads)  # type: ignore[method-assign]
+    seen = []
+    for _ in range(11):
+        t[0] += 10
+        st = state(shop_open=False)
+        brain._update_hp(st, np.zeros((720, 1280, 3), np.uint8), now=t[0])
+        seen.append(st.hp)
+    assert seen == [None, None, 100, 100, 100, 100, 100, 100, 90, 90, 41]  # None = bảng bị shop che
