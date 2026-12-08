@@ -354,3 +354,37 @@ def test_brain_holds_items_early_when_few() -> None:
     b.item_bench = FakeBench([["chain_vest", "negatron_cloak", None]])  # type: ignore[assignment]
     b._refresh_active(s)
     assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("item")
+
+
+# ---- máu bị shop che (trận thử 3) ---------------------------------------------------------
+
+class HpReader(FakeReader):
+    def __init__(self, state: GameState, hp: int | None) -> None:
+        super().__init__(state)
+        self.hp, self.calls = hp, 0
+
+    def read_hp(self, image: np.ndarray, own_name: str) -> int | None:
+        self.calls += 1
+        return self.hp
+
+
+def test_shop_stays_closed_briefly_to_read_hp() -> None:
+    s = st(round=(3, 2), shop_open=False, board_units=5, level=5, gold=0)
+    b = brain(s, [])
+    b.own_name = "me"
+    b.reader = HpReader(s, None)  # type: ignore[assignment]
+    t = [100.0]
+    b.clock = lambda: t[0]
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) != "open_shop"  # chờ đọc máu
+    t[0] += 6
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "open_shop"  # quá 5 giây: thôi chờ
+
+
+def test_blind_hp_in_stage_four_counts_as_low() -> None:
+    b = brain(st(), [])
+    assert b._hp_for_rules(st(round=(3, 5))) is None
+    assert b._hp_for_rules(st(round=(4, 2))) == b.cfg.economy.low_hp
+    b.hp, b._hp_round = 80, (4, 1)
+    assert b._hp_for_rules(st(round=(4, 2))) == 80
+    assert b._hp_for_rules(st(round=(4, 5))) == b.cfg.economy.low_hp

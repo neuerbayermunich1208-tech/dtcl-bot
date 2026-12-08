@@ -34,6 +34,9 @@ explain = logging.getLogger("tftbot.explain")  # nhật ký giải thích: vì s
 
 # Thứ tự ô bàn cờ để đặt tướng (hàng, cột): hàng giữa trước, từ giữa ra hai bên.
 HP_INTERVAL_S = 8.0  # đọc máu mỗi bấy nhiêu giây
+HP_STALE_S = 20.0    # quá bấy nhiêu giây chưa đọc được máu thì chưa mở shop lại (shop che bảng máu)
+HP_WAIT_S = 5.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
+HP_BLIND_ROUNDS = 3  # từ giai đoạn 4, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
 
 PLACE_ORDER: list[tuple[int, int]] = [
     (r, c) for r in (1, 2, 0, 3) for c in (3, 2, 4, 1, 5, 0, 6)
@@ -89,6 +92,10 @@ class InGameBrain:
     hp: int | None = None
     _last_hp_read: float = -1e9
     _hp_raw: int | None = None  # lần đọc máu gần nhất, chưa xác nhận
+    _hp_ok_at: float = -1e9     # lúc gần nhất đọc được số máu (bảng không bị che)
+    _hp_round: tuple[int, int] | None = None  # vòng gần nhất đọc được máu
+    _hp_wait: tuple[int, int] | None = None   # vòng đã chờ shop đóng để đọc máu
+    _hp_wait_start: float = 0.0
     _max_level: int = 0
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
@@ -175,6 +182,8 @@ class InGameBrain:
         self.last_state = None
         self._max_level = 0
         self._hp_raw = None
+        self._hp_ok_at = -1e9
+        self._hp_round = None
         self.hp = None  # giữ own_name: cùng tài khoản thì tên không đổi giữa các trận
         log.info("Bộ não: bắt đầu trận mới")
 
@@ -250,7 +259,14 @@ class InGameBrain:
         # không kéo thả tướng, vì game không cho và thanh máu hàng chờ bị ẩn.
         planning = screen is Screen.PLANNING and st.enemies == 0
 
-        if not st.shop_open and planning and now - self._last_open_shop >= self.cfg.open_shop_interval_s:
+        # Shop che bảng máu: lâu chưa đọc được máu thì để shop đóng thêm một lúc cho bot đọc đã.
+        hp_waiting = self.own_name is not None and now - self._hp_ok_at >= HP_STALE_S
+        if hp_waiting:
+            if self._hp_wait != st.round:
+                self._hp_wait, self._hp_wait_start = st.round, now  # chờ tối đa một lần mỗi vòng
+            hp_waiting = now - self._hp_wait_start < HP_WAIT_S
+        if (not st.shop_open and planning and not hp_waiting
+                and now - self._last_open_shop >= self.cfg.open_shop_interval_s):
             if (pt := self._pt("buttons.open_shop")) is not None:
                 self._last_open_shop = now
                 executor.tap(*pt, "mở shop")
@@ -358,8 +374,9 @@ class InGameBrain:
 
     def _update_hp(self, st: GameState, image: np.ndarray, now: float) -> None:
         """Đọc máu của mình, thưa thôi (mỗi lần OCR cả bảng mất ~1 giây). Shop mở thì bảng bị che."""
-        if now - self._last_hp_read < HP_INTERVAL_S:
-            st.hp = self.hp
+        stale = now - self._hp_ok_at >= HP_STALE_S
+        if now - self._last_hp_read < HP_INTERVAL_S and not (stale and not st.shop_open):
+            st.hp = self._hp_for_rules(st)
             return
         if self.own_name is None:
             # Nhãn tên trên linh thú không bị shop che. Chỉ học lúc không có quân địch (đang ở
@@ -376,11 +393,23 @@ class InGameBrain:
             # và roll cứu máu). Chỉ nhận số máu khi hai lần đọc được (bỏ qua lần bảng bị che) ra
             # cùng một số.
             if hp is not None:
+                self._hp_ok_at, self._hp_round = now, st.round
                 if hp == self._hp_raw and hp != self.hp:
                     log.info("Máu: %s", hp)
                     self.hp = hp
                 self._hp_raw = hp
-        st.hp = self.hp
+        st.hp = self._hp_for_rules(st)
+
+    def _hp_for_rules(self, st: GameState) -> int | None:
+        """Máu dùng cho luật kinh tế. Trận thử 3: shop che bảng máu suốt giai đoạn 3–4, bot ôm 60 vàng
+        mà chết. Từ giai đoạn 4, nếu đã nhiều vòng không đọc được máu thì coi như máu thấp để còn roll."""
+        if st.round and st.round[0] >= 4:
+            last = self._hp_round
+            blind = last is None or (st.round[0] - last[0]) * 7 + st.round[1] - last[1] >= HP_BLIND_ROUNDS
+            if blind:
+                low = self.cfg.economy.low_hp
+                return low if self.hp is None else min(self.hp, low)
+        return self.hp
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""
