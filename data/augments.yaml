@@ -2,6 +2,16 @@
 # Tên tiếng Anh đúng như trong game. Lõi của từng đội hình nằm trong data/comps/*.yaml (khóa augments).
 # Nguồn: báo cáo meta 12/2026; các lõi kinh tế/đồ phổ biến được đặt cao vì hợp với mọi bài.
 generic:
+  # Thấy trong trận thử Normal 12/2026 (máy người dùng). Thứ tự là ước lượng: đồ và vàng trước,
+  # lõi cần điều kiện riêng xuống cuối; sửa lại khi có số liệu tỉ lệ thắng của patch.
+  - Heroic Grab Bag
+  - Latent Forge
+  - Tons of Stats!
+  - Salvage Bin+
+  - Champ Delivery
+  - Money Hungry+
+  - Capital Gains II
+  - Stats On Stats II
   - Commerce Core
   - Epic Rolldown
   - Prismatic Ticket
@@ -29,3 +39,22 @@ generic:
   - Advanced Loan+
   - World Tour
   - Quick Streaks
+  # Thấy trong trận thử, ưu tiên thấp
+  - Healing Orbs II
+  - Healing Orbs I
+  - Promised Protection
+  - Small Squad
+  - Duo Queue
+  - Espresso
+  - Carve a Path
+  - Speedy Double Kill
+  - Electrocharge II
+  - "Seraphim's Staff"
+  - "Slammin'+"
+  - "Zz'Rot Portal"
+  - Sacrificial Dummy
+  - Group Hug I
+  - Battle of the Bands
+  - Deathbringer
+  - U.R.F
+  - No Scout No Pivot

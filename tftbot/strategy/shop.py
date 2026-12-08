@@ -141,12 +141,17 @@ def plan_buys(
     return picks
 
 
-def pick_sell(roster: Roster, cfg: GameConfig, champions: dict[str, Champion]) -> int | None:
+def pick_sell(
+    roster: Roster, cfg: GameConfig, champions: dict[str, Champion], stars: list[int | None] | None = None
+) -> int | None:
     """Chọn ô hàng chờ nên bán khi hàng chờ đầy: tướng không nằm trong danh sách muốn,
-    ít bản nhất, rẻ nhất. Tướng lạ ('?') chỉ bán khi không còn lựa chọn nào khác."""
+    ít bản nhất, rẻ nhất. Tướng lạ ('?') chỉ bán khi không còn lựa chọn nào khác.
+    Không bán tướng từ 2 sao trở lên (thường là tướng vừa bị đổi xuống hoặc nhặt ở vòng đi chợ)."""
     best: tuple[tuple[int, int, int], int] | None = None
     for i, name in enumerate(roster.bench):
         if name is None or name in cfg.wanted:
+            continue
+        if stars and i < len(stars) and (stars[i] or 0) >= 2:
             continue
         if name == UNKNOWN:
             key = (1, 0, 0)

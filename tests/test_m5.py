@@ -388,3 +388,44 @@ def test_blind_hp_in_stage_four_counts_as_low() -> None:
     b.hp, b._hp_round = 80, (4, 1)
     assert b._hp_for_rules(st(round=(4, 2))) == 80
     assert b._hp_for_rules(st(round=(4, 5))) == b.cfg.economy.low_hp
+
+
+# ---- trận thử đợt 1: lõi lạ, bán tướng 2 sao, món '?' nằm phí, kéo tướng lên bàn liên tục --------
+
+def test_seen_augments_are_known() -> None:
+    generic = load_yaml("data/augments.yaml")["generic"]
+    for name in ("Heroic Grab Bag", "Latent Forge", "Healing Orbs II", "Zz'Rot Portal", "U.R.F"):
+        assert name in generic
+    idx, _ = pick_augment(["Battle of the Bands", "Latent Forge", "Espresso"], None, generic)
+    assert idx == 1
+
+
+def test_do_not_sell_two_star_units() -> None:
+    from tftbot.strategy.shop import pick_sell
+
+    roster = Roster()
+    roster.bench = ["?", "Zoe"] + [None] * 7
+    cfg = GameConfig()
+    champs = {"Zoe": Champion("Zoe", 1)}
+    assert pick_sell(roster, cfg, champs) == 1
+    assert pick_sell(roster, cfg, champs, [1, 2] + [None] * 7) == 0
+
+
+def test_unknown_items_go_to_carry_from_stage_three() -> None:
+    s = st(round=(3, 3), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(0, 1): "Vi", (3, 3): "Jinx"})
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["?", "?", "?", "?", None], ["?", "?", "?", None, None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
+    b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert b.given["Jinx"] == ["?"]
+
+
+def test_no_placing_when_bot_already_filled_board() -> None:
+    s = st(round=(4, 1), bench=[True] + [False] * 8, board_units=3, level=4)  # thanh máu bị che: đếm thiếu
+    b = brain(s, [])
+    b.board_names.update({(1, 3): "a", (1, 2): "b", (1, 4): "c", (1, 1): "d"})
+    assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("place")

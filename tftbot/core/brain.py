@@ -111,6 +111,7 @@ class InGameBrain:
     _item_half: tuple[str, str, tuple[int, int], str] | None = None  # (tướng, đồ, ô, mảnh còn thiếu)
     _pending_item: tuple[str, int, bool] | None = None  # (mảnh vừa kéo, số mảnh đó lúc kéo, là mảnh thứ 2)
     _items_blocked_round: tuple[int, int] | None = None
+    _unknown_target: str | None = None  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
     _swap_round: tuple[int, int] | None = None
 
@@ -215,7 +216,7 @@ class InGameBrain:
         except (KeyError, AttributeError):
             cards = []
         if len(cards) == 3 and titles:
-            idx, why = pick_augment(titles, self.comp, self.generic_augments)
+            idx, why = pick_augment(titles, self.comp, self.augment_names)
             x, y = cards[idx]
             explain.info("Chọn lõi %s", why)
             executor.tap(x, y, f"chọn lõi {titles[idx] or ''} (thẻ {idx + 1})", think=True)
@@ -273,7 +274,7 @@ class InGameBrain:
                 return "open_shop"
 
         if planning and self.cfg.sell_when_full and st.bench and all(st.bench):
-            slot = pick_sell(self.roster, cfg, self.champions)
+            slot = pick_sell(self.roster, cfg, self.champions, st.bench_stars)
             if slot is not None and (act := self._sell(slot, executor)):
                 return act
 
@@ -475,13 +476,16 @@ class InGameBrain:
         if st.board_units <= before:
             # tướng không lên bàn (ô đã có tướng hoặc kéo trượt): lần sau thử ô khác
             self._blocked_hexes.add(hex_)
+            self.board_names.pop(hex_, None)
             self._board_est = max(before, st.board_units)
 
     def _place(self, st: GameState, executor: Executor) -> str | None:
         level = st.level or 0
         # Thanh máu hay bị che nên số tướng đếm được lúc lên lúc xuống; dùng số lớn nhất trong
         # vòng này cộng số lần đã kéo, để không kéo đè lên ô có tướng (game sẽ đổi chỗ hai tướng).
-        if not st.bench or max(st.board_units, self._board_est) >= level:
+        # Bot không tự rút tướng khỏi bàn, nên số tướng bot đã đặt thành công cũng là số tối thiểu trên bàn
+        # (trận thử: thanh máu bị che, bot kéo 10 lần liền ở cấp 7).
+        if not st.bench or max(st.board_units, self._board_est, len(self.board_names)) >= level:
             return None
         try:
             hexes = self.layout.raw("board.hexes")
@@ -607,8 +611,12 @@ class InGameBrain:
             if bench.count(key) >= before:
                 log.info("Ghép đồ: mảnh %s không rời bệ, thôi ghép tới vòng sau", key)
                 self._items_blocked_round = st.round
+                self._unknown_target = None
                 self._item_half = None if not second else self._item_half
                 return None
+            if key == "?" and self._unknown_target:
+                self.given.setdefault(self._unknown_target, []).append("?")
+                self._unknown_target = None
             if second and self._item_half is not None:
                 unit, item, _, _ = self._item_half
                 self.given.setdefault(unit, []).append(item)
@@ -634,7 +642,7 @@ class InGameBrain:
                 return None
             fb = plan_fallback(bench, self.comp, self.recipes, self.board_names, self.given)
             if fb is None:
-                return None
+                return self._give_unknown(st, bench, executor)
             hex_, item, first, second = fb
             unit = unit_key(self.board_names[hex_], hex_)
             explain.info(
@@ -645,6 +653,31 @@ class InGameBrain:
         assert a is not None and b is not None
         self._item_half = (unit, item, hex_, b)
         return self._drag_item(first, hex_, a, bench, False, f"mảnh 1 {a} cho {unit} ({item})", executor)
+
+    def _give_unknown(self, st: GameState, bench: list[str | None], executor: Executor) -> str | None:
+        """Món '?' trên bệ (đồ hoàn chỉnh, ấn, máy nhân bản tướng) để không thì phí: từ giai đoạn 3 đưa cho
+        tướng chủ lực của bài, hoặc tướng hàng sau ít đồ nhất. Trận thử 4: bệ có 9 món '?' tới cuối trận."""
+        if not st.round or st.round[0] < 3 or not self.board_names:
+            return None
+        slot = next((i for i, x in enumerate(bench) if x == "?"), None)
+        if slot is None:
+            return None
+        units = self.comp.units if self.comp else {}
+
+        def rank(h: tuple[int, int]) -> tuple:
+            name = self.board_names[h]
+            u = units.get(name)
+            n = len(self.given.get(unit_key(name, h), []))
+            return (n >= 3, u is None or u.role != "carry", u is None, n, -h[0])
+
+        hex_ = min(self.board_names, key=rank)
+        unit = unit_key(self.board_names[hex_], hex_)
+        if len(self.given.get(unit, [])) >= 3:
+            return None
+        self._item_half = None
+        explain.info("[%s] Đưa món chưa rõ ở bệ đồ (ô %d) cho %s để không bỏ phí", st.round_text, slot + 1, unit)
+        self._unknown_target = unit
+        return self._drag_item(slot, hex_, "?", bench, False, f"món chưa rõ cho {unit}", executor)
 
     def _drag_item(
         self, slot: int, hex_: tuple[int, int], key: str, bench: list[str | None], second: bool,
