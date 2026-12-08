@@ -174,6 +174,11 @@ class InGameBrain:
         if not self.cfg.enabled:
             return "wait"
         if screen is Screen.CAROUSEL:
+            # Vòng đi chợ không có shop nên bảng người chơi luôn hiện: dịp tốt để đọc máu (thấy thật:
+            # shop mở gần như suốt vòng bàn cờ nên cả giai đoạn 3 bot không đọc được máu, chết khi
+            # còn ~60 vàng). Chỉ đọc khi đã biết tên: ở đây có nhãn tên của cả 8 người.
+            if self.own_name:
+                self._update_hp(GameState(shop_open=False), image, now=self.clock())
             return self._carousel(image, executor) if self.cfg.carousel else "wait"
         if screen in (Screen.PLANNING, Screen.COMBAT):
             return self._board_phase(screen, image, executor)

@@ -485,3 +485,19 @@ def test_own_name_saved_after_hp_confirmed_and_reloaded(layout, tmp_path) -> Non
     other, _ = make_brain(layout, [state()])
     other.use_name_file(f)
     assert other.own_name == "Me"
+
+
+def test_hp_read_on_carousel_when_name_known(layout) -> None:  # type: ignore[no-untyped-def]
+    brain, t = make_brain(layout, [state()])
+    brain.reader.read_hp = lambda image, name: 46  # type: ignore[method-assign]
+    ex = DryRunExecutor()
+    img = np.zeros((720, 1280, 3), np.uint8)
+    for _ in range(2):
+        t[0] += 10
+        brain(Screen.CAROUSEL, img, ex, layout)
+    assert brain.hp is None  # chưa biết tên: không đọc (đi chợ có nhãn tên của cả 8 người)
+    brain.own_name = "Me"
+    for _ in range(2):
+        t[0] += 10
+        brain(Screen.CAROUSEL, img, ex, layout)
+    assert brain.hp == 46
