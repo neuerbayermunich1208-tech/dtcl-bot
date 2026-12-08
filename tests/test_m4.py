@@ -261,3 +261,12 @@ def test_low_hp_rolls_down_to_30_instead_of_holding_50() -> None:
     assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=80), cfg) is None
     assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=None), cfg) is None  # chưa đọc được máu
     assert keep_gold(st(gold=50, round=(3, 4), hp=45), cfg) == 30
+
+
+def test_no_xp_when_gold_cannot_finish_level() -> None:
+    # trận thử 10: 4-2 cấp 7, 27 vàng, xp 0/60: bấm XP tới còn 2 vàng mà không lên 8
+    s = st(round=(4, 2), level=7, gold=27, xp=(0, 60))
+    kind = decide_spend(s, ECO)
+    assert kind != "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=70, xp=(0, 60)), ECO) == "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=27, xp=(48, 60)), ECO) == "buy_xp"

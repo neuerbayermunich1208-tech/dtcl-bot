@@ -192,7 +192,39 @@ class GameReader:
     # trên thanh xanh dương nhạt); (2) đọc cả bảng, tìm dòng có tên đó, lấy số ngay bên dưới.
 
     def find_own_name(self, image: np.ndarray) -> str | None:
-        """Đọc tên mình trên đầu linh thú (chỉ dùng lúc chuẩn bị ở bàn nhà)."""
+        """Đọc tên mình trên đầu linh thú (chỉ dùng lúc chuẩn bị ở bàn nhà).
+
+        Cách chính: OCR một dải cố định bên trái bàn nhà (chỗ linh thú đứng), rồi lấy chữ nào cũng có trong
+        bảng người chơi bên phải. Trận thử 10: thanh dưới tên linh thú có lúc xanh lá và tối, bộ lọc màu
+        loại mất nên bot mù máu cả trận. Bảng bị che (shop mở) thì dùng cách cũ: tìm thanh màu dưới tên.
+        """
+        name = self._own_name_by_list(image)
+        return name if name is not None else self._own_name_by_bar(image)
+
+    def _own_name_by_list(self, image: np.ndarray) -> str | None:
+        h, w = image.shape[:2]
+        band = image[int(0.50 * h) : int(0.70 * h), int(0.10 * w) : int(0.45 * w)]
+        try:
+            rect = self.layout.rect("player_list")
+        except KeyError:
+            return None
+        cands = [
+            t.text.strip() for t in self.ocr.read(prepare_crop(band))
+            if t.score >= 0.9 and len(re.sub(r"\W", "", t.text)) >= 3 and re.search(r"[^\W\d_]", t.text)
+        ]
+        if not cands:
+            return None
+        rows = [_norm_player(t.text) for t in self.ocr.read(prepare_crop(rect.crop(image), 1.5, 4))]
+        best: tuple[float, str] | None = None
+        for c in cands:
+            key = _norm_player(c)
+            for r in rows:
+                ratio = difflib.SequenceMatcher(None, key, r).ratio()
+                if ratio >= 0.8 and (best is None or ratio > best[0]):
+                    best = (ratio, c)
+        return best[1] if best else None
+
+    def _own_name_by_bar(self, image: np.ndarray) -> str | None:
         s = self.layout.scale
         h = image.shape[0]
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)

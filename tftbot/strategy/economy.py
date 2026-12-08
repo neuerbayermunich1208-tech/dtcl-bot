@@ -177,13 +177,25 @@ def decide_spend_why(
     forced_roll = win is not None and win.forced and roll_above(win.floor)
     if level is not None and level < max_level and not forced_roll:
         target = target_level(st.round, cfg, streak)
-        if target is not None and level < target and gold - cfg.xp_cost >= cfg.xp_keep_gold:
+        # Trận thử 10: vào 4-2 với 27 vàng, bấm XP tới còn 2 vàng mà vẫn thiếu 44 xp để lên 8. Không đủ vàng
+        # lên cấp ngay trong vòng này thì đừng bắt đầu mua XP: giữ vàng (lãi) hoặc để cửa sổ roll dùng.
+        short = False
+        if st.xp is not None and st.xp[1] > st.xp[0]:
+            need = -(-(st.xp[1] - st.xp[0]) // 4) * cfg.xp_cost
+            short = gold - need < cfg.xp_keep_gold
+        if target is not None and level < target and not short and gold - cfg.xp_cost >= cfg.xp_keep_gold:
             if target != plan_level(st.round, cfg):
                 return "buy_xp", f"chuỗi thắng {streak}: lên cấp {target} sớm để giữ chuỗi"
             return "buy_xp", f"cấp {level} < cấp {target} nên có ở vòng này ({cfg.profile})"
 
     if win is not None and roll_above(win.floor):
-        why = "quá hạn chờ lên cấp" if win.forced else "đã đủ cấp"
+        target = target_level(st.round, cfg, streak)
+        if win.forced:
+            why = "quá hạn chờ lên cấp"
+        elif level is not None and target is not None and level < target:
+            why = f"không đủ vàng lên cấp {target}"
+        else:
+            why = "đã đủ cấp"
         return "roll", f"cửa sổ roll từ {win.key}, {why}: roll tới còn {win.floor} vàng"
 
     if roll_above(keep := hp_keep(st.hp, cfg)):

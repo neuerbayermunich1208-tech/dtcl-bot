@@ -404,7 +404,28 @@ def test_find_own_name_reads_label_above_tactician_bar(layout) -> None:  # type:
     reader = GameReader(layout, _ListOcr([OcrText("Toi La Minh", 0.99, (10, 10))]), CHAMPS)
     assert reader.find_own_name(image) == "Toi La Minh"
     assert GameReader(layout, _ListOcr([]), CHAMPS).find_own_name(image) is None
-    assert reader.find_own_name(np.zeros((720, 1280, 3), np.uint8)) is None
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    assert GameReader(layout, _SeqOcr([[OcrText("Toi La Minh", 0.99, (10, 10))], []]), CHAMPS).find_own_name(blank) is None
+
+
+class _SeqOcr(_ListOcr):
+    """OCR giả trả lần lượt từng danh sách (lần 1: dải bàn nhà, lần 2: bảng người chơi, ...)."""
+
+    def __init__(self, seq: list[list[OcrText]]) -> None:
+        super().__init__([])
+        self.seq = seq
+
+    def read(self, image: np.ndarray) -> list[OcrText]:
+        return self.seq.pop(0) if self.seq else []
+
+
+def test_find_own_name_matches_board_label_with_player_list(layout) -> None:  # type: ignore[no-untyped-def]
+    # trận thử 10: thanh dưới tên xanh lá và tối, cách tìm theo màu trượt; đối chiếu với bảng người chơi
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    band = [OcrText("xxxDoflamingo", 0.98, (100, 20)), OcrText("12", 0.99, (60, 20))]
+    plist = [OcrText("Người khác", 0.99, (10, 10)), OcrText("xxxDoflamingo", 0.97, (10, 60)), OcrText("45", 1.0, (60, 90))]
+    assert GameReader(layout, _SeqOcr([band, plist]), CHAMPS).find_own_name(blank) == "xxxDoflamingo"
+    assert GameReader(layout, _SeqOcr([band, [OcrText("Người khác", 0.99, (10, 10))]]), CHAMPS).find_own_name(blank) is None
 
 
 def test_level_never_drops_within_a_game(layout) -> None:  # type: ignore[no-untyped-def]
