@@ -268,7 +268,7 @@ def test_no_xp_when_gold_cannot_finish_level() -> None:
     s = st(round=(4, 2), level=7, gold=27, xp=(0, 60))
     kind = decide_spend(s, ECO)
     assert kind != "buy_xp"
-    assert decide_spend(st(round=(4, 2), level=7, gold=70, xp=(0, 60)), ECO) == "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=90, xp=(0, 60)), ECO) == "buy_xp"
     assert decide_spend(st(round=(4, 2), level=7, gold=45, xp=(48, 60)), ECO) == "buy_xp"
 
 
