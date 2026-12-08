@@ -755,3 +755,16 @@ def test_main_tank_on_same_side_as_main_carry() -> None:
         if tank is None or carry.pos is None or tank.pos is None or carry.pos[0] == 1 or carry.pos[1] == 4:
             continue  # chủ lực cận chiến hoặc đứng giữa: không có phía
         assert (carry.pos[1] - 4) * (tank.pos[1] - 4) > 0, c.key
+
+
+def test_load_name_from_config_or_old_instance_folder(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    b = brain(st(), [])
+    b.name_file = tmp_path / "own_name.txt"
+    (tmp_path / "instance0").mkdir()
+    (tmp_path / "instance0" / "own_name.txt").write_text("Cu\n", encoding="utf-8")
+    b.load_name()
+    assert b.own_name == "Cu"
+    assert b.name_file.read_text(encoding="utf-8") == "Cu"  # chép sang chỗ mới
+    b.cfg = b.cfg.model_copy(update={"player_name": "Moi"})
+    b.load_name()
+    assert b.own_name == "Moi"

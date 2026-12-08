@@ -512,12 +512,26 @@ class InGameBrain:
             log.warning("Không lưu được tên mình: %s", exc)
 
     def load_name(self) -> None:
-        """Đọc tên mình đã lưu từ trận trước (linh thú hay chạy đi nhặt cầu nên khó học lại)."""
-        if self.name_file is not None and self.name_file.exists():
-            name = self.name_file.read_text(encoding="utf-8").strip()
+        """Tên mình trong trận: `game.player_name` trong cấu hình nếu có; không thì tên đã lưu từ trận trước
+        (linh thú hay chạy đi nhặt cầu nên khó học lại). Bản cũ lưu ở logs/instance<N>/own_name.txt nên
+        cũng tìm ở đó (trận thử 10: đổi chỗ lưu làm bot mù máu cả trận)."""
+        if self.cfg.player_name:
+            self.own_name = self.cfg.player_name.strip()
+            log.info("Dùng tên mình trong cấu hình: %s", self.own_name)
+            return
+        if self.name_file is None:
+            return
+        files = [self.name_file] + sorted(self.name_file.parent.glob("instance*/own_name.txt"))
+        for f in files:
+            if not f.exists():
+                continue
+            name = f.read_text(encoding="utf-8").strip()
             if name:
                 self.own_name = name
-                log.info("Dùng tên mình đã lưu: %s", name)
+                log.info("Dùng tên mình đã lưu (%s): %s", f.name if f == self.name_file else f, name)
+                if f != self.name_file:
+                    self._save_name()
+                return
 
     def _hp_for_rules(self, st: GameState) -> int | None:
         """Máu dùng cho luật kinh tế. Trận thử 3: shop che bảng máu suốt giai đoạn 3–4, bot ôm 60 vàng
