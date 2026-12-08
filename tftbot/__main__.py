@@ -208,6 +208,20 @@ def cmd_panel(cfg: BotConfig, args: argparse.Namespace) -> None:
     serve(cfg, args.port, open_browser=not args.no_browser)
 
 
+def cmd_app(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Mở app bot (bảng điều khiển trong cửa sổ riêng, không cần mạng)."""
+    from tftbot.ui.app import run_app
+
+    run_app(cfg, args.port)
+
+
+def cmd_shortcut(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Tạo biểu tượng "Bot DTCL" ngoài Desktop để mở app bằng bấm đúp."""
+    from tftbot.ui.app import create_shortcut
+
+    print(f"Đã tạo biểu tượng: {create_shortcut()}")
+
+
 def cmd_scorecard(cfg: BotConfig, args: argparse.Namespace) -> None:
     """In bảng chấm các bước cơ bản của một trận, đọc từ file log."""
     from pathlib import Path
@@ -295,6 +309,12 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("--port", type=int, default=8765)
     pn.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt")
     pn.set_defaults(func=cmd_panel)
+
+    ap = sub.add_parser("app", help="Mở app bot: bảng điều khiển trong cửa sổ riêng")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.set_defaults(func=cmd_app)
+
+    sub.add_parser("shortcut", help="Tạo biểu tượng 'Bot DTCL' ngoài Desktop").set_defaults(func=cmd_shortcut)
 
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)

@@ -240,6 +240,13 @@ vàng là 3 sao (3 sao chưa thấy trong trận thử). Khi bàn đã đủ ng�
 chính của bài bằng tướng ngoài bài, và không thay tướng đang cầm đồ.
 
 
+## App bot (cửa sổ riêng)
+
+Chạy một lần `Tao_bieu_tuong_Desktop.bat` (hoặc `python -m tftbot shortcut`): ngoài Desktop có biểu tượng "Bot DTCL".
+Bấm đúp biểu tượng là mở app: bảng điều khiển bên dưới trong một cửa sổ riêng (Edge ở chế độ app, không thanh địa chỉ),
+không hiện cửa sổ đen. Đóng cửa sổ là app tắt, bot đang chạy cũng dừng. Không cần mạng: trang và bot chạy ngay trên máy,
+không tải gì từ Internet (chỉ game trong MuMu cần mạng như bình thường). Mở không qua biểu tượng: `python -m tftbot app`.
+
 ## Bảng điều khiển (giao diện)
 
 Bấm đúp `Mo_bang_dieu_khien.bat` (hoặc chạy `python -m tftbot panel`), trình duyệt mở trang `http://127.0.0.1:8765`:

@@ -113,6 +113,7 @@ class BotProcess:
         self.proc = subprocess.Popen(
             cmd, cwd=self.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # Windows: bot chạy ngầm, không hiện cửa sổ đen
         )
         threading.Thread(target=self._pump, args=(self.proc,), daemon=True).start()
 
