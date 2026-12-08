@@ -135,6 +135,7 @@ def plan_buys(
     units = state.board_units + sum(1 for b in state.bench if b)
     counts = Counter(roster.owned)
     wanted = set(cfg.wanted)
+    star3 = set(cfg.three_star)
 
     board = [n for n in on_board if n and n != UNKNOWN]
 
@@ -146,6 +147,11 @@ def plan_buys(
         if not name:
             return None
         cost = champions[name].cost if name in champions else 99
+        if name in star3:
+            # tướng săn 3 sao: mua mọi bản tới đủ 9, trước cả tướng khác của bài
+            return (0, cost - 1) if counts[name] < 9 else None
+        if counts[name] >= 3:
+            return None  # đã đủ 3 bản (2 sao) mà không săn 3 sao: bản nữa chỉ chật hàng chờ
         if name in wanted:
             return (0, cost)
         if cfg.buy_pairs and counts[name] > 0 and (not wanted or stage <= cfg.pairs_any_until_stage):

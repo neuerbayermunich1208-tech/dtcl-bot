@@ -122,6 +122,7 @@ class GameFlow:
     history: list[FlowEvent] = field(default_factory=list)
     _missing_logged: set[str] = field(default_factory=set)
     _mode_unknown: int = 0
+    mode_confirmed: bool = False  # đã đọc ra NORMAL ở màn chờ/chấp nhận của trận này
 
     def __post_init__(self) -> None:
         self.entered_at = self.clock()
@@ -184,6 +185,7 @@ class GameFlow:
         mode = classify_mode(text)
         if mode == "normal":
             self._mode_unknown = 0
+            self.mode_confirmed = True
             return True
         if mode == "ranked":
             raise ModeRefused(
@@ -210,6 +212,7 @@ class GameFlow:
             if self.in_game and screen in (Screen.GAME_OVER, Screen.POST_GAME, Screen.LOBBY):
                 self.in_game = False
                 log.info("Kết thúc một trận")
+                self.mode_confirmed = False  # trận sau phải đọc lại chế độ ở màn chờ/chấp nhận
                 if self.on_game_finished:
                     self.on_game_finished()
             self.current = screen
@@ -230,6 +233,14 @@ class GameFlow:
                 return self._escape(screen, f"không nhận ra màn hình {stayed:.0f}s")
             return self._event(screen, "wait")
 
+        if screen in IN_GAME and self.mode_reader is not None and not self.mode_confirmed:
+            # Bật bot khi trận đã bắt đầu (hoặc chấp nhận trận bằng tay sau khi bot dừng vì Xếp hạng): không biết
+            # trận này là Normal hay Xếp hạng nên không chơi. Trận thử 17: bot dừng ở màn chấp nhận RANKED, được
+            # bật lại và trận được chấp nhận bằng tay.
+            raise ModeRefused(
+                "Bot được bật khi trận đã bắt đầu nên không xác nhận được đây là trận Normal: bot không chơi trận này. "
+                "Bật bot từ sảnh (chế độ Normal) để bot tự đọc chế độ trước khi vào trận."
+            )
         if screen in MODE_GUARDED and self.mode_reader is not None and not self._mode_ok(screen, image):
             return self._event(screen, "wait", "chưa đọc ra chế độ chơi")
 

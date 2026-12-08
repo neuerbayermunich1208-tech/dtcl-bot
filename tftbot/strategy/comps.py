@@ -61,6 +61,12 @@ class Comp:
     # meta) hoặc tên giai đoạn (tên tướng theo thứ tự ưu tiên, cấp N dùng N tướng đầu): "early" cấp 4–5,
     # "mid" cấp 6–7, "late" cấp 8 (không ghi thì lấy 8 tướng đầu của `units`); cấp 9+ là `units`.
     boards: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    three_star: tuple[str, ...] = ()    # tướng cần lên 3 sao (bài reroll); không ghi thì lấy các tướng trong `requires`
+
+    @property
+    def star3(self) -> list[str]:
+        """Tướng săn 3 sao: gặp là mua mọi bản, không bán bản nào khi chưa đủ 9."""
+        return list(self.three_star) if self.three_star else list(self.requires)
 
     @property
     def core(self) -> list[str]:
@@ -198,6 +204,10 @@ def _comp_from_dict(key: str, data: dict, champions: Iterable[str], items: Itera
             errors.append(f"boards.{stage}: có tướng ghi hai lần")
         boards[str(stage)] = names
     requires = {str(k): int(v) for k, v in (data.get("requires") or {}).items()}
+    three_star = tuple(str(n) for n in (data.get("three_star") or []))
+    for n in three_star:
+        if n not in units:
+            errors.append(f"three_star: '{n}' phải là một tướng trong units")
     plan = None
     if data.get("plan"):
         try:
@@ -210,7 +220,7 @@ def _comp_from_dict(key: str, data: dict, champions: Iterable[str], items: Itera
         key, name, tier, profile, units, early,
         tuple(str(c) for c in (data.get("components") or [])),
         tuple(str(a) for a in (data.get("augments") or [])),
-        requires, plan, str(data.get("source") or ""), str(data.get("updated") or ""), boards,
+        requires, plan, str(data.get("source") or ""), str(data.get("updated") or ""), boards, three_star,
     )
 
 

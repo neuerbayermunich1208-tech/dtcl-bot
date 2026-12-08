@@ -3,6 +3,8 @@ bán tướng dự bị, nhặt ngọc. Các ca "trận thử" lấy từ lỗi 
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pytest
 
@@ -739,3 +741,54 @@ def test_unit_just_bought_is_not_sold_as_unneeded() -> None:
     assert b._sell_unneeded(s, cfg, DryRunExecutor()) is None          # vừa mua: chưa bán
     b.tick[0] += 31  # type: ignore[attr-defined]
     assert b._sell_unneeded(s, cfg, DryRunExecutor()) is not None      # để lâu mà không dùng: bán
+
+
+def test_three_star_targets_bought_to_nine_and_others_stop_at_two_star() -> None:
+    comp = {c.key: c for c in repo_comps()}["ziggs_reroll"]
+    assert comp.star3 == ["Ziggs", "Kobuko", "Seraphine"]
+    s = st(gold=40, level=5, round=(3, 2), board_units=5, shop=["Ziggs", "Lulu", None, None, None])
+    cfg = GameConfig(wanted=["Ziggs", "Lulu"], three_star=["Ziggs"])
+    r = Roster()
+    r.owned["Ziggs"], r.owned["Lulu"] = 6, 3
+    assert plan_buys(s, r, cfg, CHAMPS) == [0]            # Ziggs bản thứ 7: mua; Lulu đã 2 sao: không mua thêm
+    r.owned["Ziggs"] = 9
+    assert plan_buys(s, r, cfg, CHAMPS) == []             # đã 3 sao
+
+
+def test_three_star_copies_are_not_sold_and_unused_bench_units_go_first(caplog) -> None:  # type: ignore[no-untyped-def]
+    s = st(gold=10, level=5, round=(3, 2), board_units=5, bench=[True] * 7 + [False] * 2)
+    s.bench_stars = [1] * 7 + [None] * 2
+    b = brain(s, "ziggs_reroll")
+    cfg = b._refresh_active(s)
+    assert "Ziggs" in cfg.three_star
+    b.board_names.update({(0, i): n for i, n in enumerate(["Kobuko", "Ziggs", "Garen", "Swain", "Lulu"])})
+    for i, n in enumerate(["Ziggs", "Ziggs", "Ziggs", "Ziggs", "Kobuko", "Kobuko", "Zoe"]):
+        b.roster.bench[i] = n
+    b.roster.owned.update({"Ziggs": 5, "Kobuko": 3, "Zoe": 1})
+    ex = DryRunExecutor()
+    with caplog.at_level(logging.INFO, logger="tftbot.explain"):
+        assert b._sell_unneeded(s, cfg, ex) is not None
+    assert ex.actions[-1][1] == "bán Zoe (ô chờ 7)"            # bán tướng ngoài bài, không đụng bản Ziggs/Kobuko
+    assert "Zoe là tướng ngoài bài" in caplog.text
+    b.roster.bench[6] = None
+    s.bench[6] = False
+    assert b._sell_unneeded(s, cfg, DryRunExecutor()) is None   # còn lại toàn bản đang săn 3 sao
+
+
+def test_bench_nearly_full_sells_before_picking_orbs(caplog) -> None:  # type: ignore[no-untyped-def]
+    s = st(gold=0, level=4, round=(2, 5), board_units=4, shop_open=False, bench=[True] * 8 + [False])
+    s.bench_stars = [1] * 8 + [None]
+    b = brain(s, "classical_jhin", pickup_orbs=True)
+    b.orbs = Orbs((600, 400))  # type: ignore[assignment]
+    b.own_name, b._hp_ok_at = "Me", 100.0
+    b._last_open_shop = 101.0
+    b.board_names.update({(0, i): n for i, n in enumerate(["Jhin", "Galio", "Nasus", "Samira"])})
+    for i, n in enumerate(["Zoe", "Zoe", "Lux", "Lux", "Ziggs", "Kobuko", "Poppy", "Annie"]):
+        b.roster.bench[i] = n
+    b.roster.owned.update({"Zoe": 2, "Lux": 2, "Ziggs": 1, "Kobuko": 1, "Poppy": 1, "Annie": 1})
+    ex = DryRunExecutor()
+    with caplog.at_level(logging.INFO, logger="tftbot.explain"):
+        act = step(b, ex)
+    assert act.startswith("sell"), act
+    assert "chừa chỗ cho cầu rơi" in caplog.text
+    assert not any("nhặt quả cầu" in a[1] for a in ex.actions)   # bán trước, nhặt sau

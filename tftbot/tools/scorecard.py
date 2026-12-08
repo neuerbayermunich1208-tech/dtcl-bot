@@ -162,8 +162,12 @@ def score_game(lines: list[str]) -> Scorecard:
     missed_up = missed_poor = 0
     orb_sweeps: list[float] = []   # giây cho mỗi lượt nhặt hết cầu
     orb_left = 0                   # lượt nhặt dừng giữa chừng vẫn còn cầu
+    hunt: dict[str, int] = {}      # tướng săn 3 sao -> số bản cao nhất đã có
+    three_done: list[str] = []
     new_log = False            # log của bản có ghi hệ/vị trí/bỏ lỡ bản lên sao (từ 84f3bac)
     for line in lines:
+        if m := re.search(r"săn 3 sao (.+?): có (\d+)/9 bản", line):
+            hunt[m.group(1)] = max(hunt.get(m.group(1), 0), int(m.group(2)))
         if ": Chạm " in line or ": Kéo " in line:
             t = _stamp(line)
             if roll_at is not None and t is not None and 0 <= t - roll_at <= 15:
@@ -212,6 +216,8 @@ def score_game(lines: list[str]) -> Scorecard:
             comp_buys += "của bài" in line
             rolls_with_buy += roll_open
             roll_open = False
+        elif m := re.search(r"\] Lên 3 sao (.+?) \(", line):
+            three_done.append(m.group(1))
         elif m := re.search(r"Nhặt hết cầu sau ([\d.,]+) giây", line):
             orb_sweeps.append(float(m.group(1).replace(",", ".")))
         elif re.search(r"Dừng nhặt cầu sau .*, còn \d+ quả", line):
@@ -315,6 +321,12 @@ def score_game(lines: list[str]) -> Scorecard:
             (f"{len(orb_sweeps)} lượt nhặt hết cầu, trung vị {om:.1f} giây" if om is not None else "không lượt nào nhặt hết")
             + (f"; {orb_left} lượt dừng khi còn cầu" if orb_left else ""), 0,
         ))
+
+    if hunt or three_done:
+        best = ", ".join(f"{n} {k}/9" for n, k in sorted(hunt.items(), key=lambda x: -x[1]))
+        add(Check("Lên 3 sao", bool(three_done),
+                  (f"lên 3 sao: {', '.join(three_done)}" if three_done else "chưa lên 3 sao tướng nào")
+                  + (f"; số bản gom được: {best}" if best else ""), 0))
 
     # ---- 2. Bán ----
     add(Check("Không bán tướng chưa rõ tên", sold_unknown <= 2, f"bán '?' {sold_unknown} lần trên {sold} lần bán", 2))

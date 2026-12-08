@@ -207,3 +207,25 @@ def test_mode_label_read_on_real_screens() -> None:
     for name in ("mode_select_1", "queue_1", "accept_1", "post_game_1"):
         img = cv2.imread(f"tests/fixtures/screens/{name}.png")
         assert classify_mode(reader.read_mode(img)) == "normal", name
+
+
+def test_game_started_without_confirmed_normal_is_not_played() -> None:
+    """Trận thử 17: bot dừng ở màn chấp nhận RANKED, được bật lại, trận được chấp nhận bằng tay."""
+    from tftbot.core.state import ModeRefused
+
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: ""
+    with pytest.raises(ModeRefused, match="Normal"):
+        step(flow, Screen.LOADING)
+    # đọc ra NORMAL ở màn chấp nhận thì trận đó chơi bình thường; hết trận phải đọc lại
+    flow, ex, clock, finished = _flow()
+    flow.mode_reader = lambda img: "NORMAL"
+    step(flow, Screen.ACCEPT)
+    step(flow, Screen.LOADING)
+    step(flow, Screen.PLANNING)
+    step(flow, Screen.POST_GAME)
+    assert finished and flow.mode_confirmed       # màn hết trận NORMAL cũng xác nhận cho trận sau
+    flow.mode_reader = lambda img: ""
+    flow.mode_confirmed = False
+    with pytest.raises(ModeRefused):
+        step(flow, Screen.CAROUSEL)

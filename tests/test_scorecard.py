@@ -180,3 +180,13 @@ def test_orb_pickup_speed_is_reported_outside_the_nine_steps() -> None:
     lines += [E + "[4-7] Dừng nhặt cầu sau 8.1 giây, đã nhặt 1 quả, còn 2 quả"] * 3
     assert by_name(score_game(lines))["Nhặt cầu nhanh"].ok is False
     assert score_game(lines).steps_passed == score_game(good_game()).steps_passed
+
+
+def test_three_star_hunt_reported() -> None:
+    lines = good_game() + [
+        E + "[3-2] Mua Ziggs: tướng chủ lực của bài Hyperpop Ziggs, đã có 6 bản | săn 3 sao Ziggs: có 7/9 bản",
+    ]
+    c = by_name(score_game(lines))["Lên 3 sao"]
+    assert c.ok is False and "Ziggs 7/9" in c.detail and c.step == 0
+    lines.append(E + "[3-5] Lên 3 sao Ziggs (đủ 9 bản)")
+    assert by_name(score_game(lines))["Lên 3 sao"].ok is True

@@ -247,7 +247,7 @@ class InGameBrain:
                     eco = eco.model_copy(update={"profiles": {**eco.profiles, name: comp.plan}, "profile": name})
                 elif comp.profile in eco.profiles and comp.profile != eco.profile:
                     eco = eco.model_copy(update={"profile": comp.profile})
-                self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco})
+                self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco, "three_star": comp.star3})
         return self.active
 
     def _log_stage_board(self, st: GameState, comp: Comp, level: int) -> None:
@@ -526,6 +526,11 @@ class InGameBrain:
         # được (mỗi lần bấm lại đóng shop), hết giờ vẫn còn 46 vàng. Đang cần roll gấp thì roll trước, cầu để sau.
         # Chỉ nhặt ở sân nhà (cầu trên sân nhà là của mình); đang đánh ở sân khách thì không bấm.
         away = self._away(image)
+        # Hàng chờ còn dưới 2 ô trống: bán trước tướng không dùng, kẻo cầu rơi ra tướng mà không có chỗ nhận.
+        if (planning and self.cfg.pickup_orbs and not away and st.bench
+                and sum(1 for b in st.bench[:9] if not b) < 2
+                and (act := self._sell_unneeded(st, cfg, executor, for_orbs=True)) is not None):
+            return act
         if self.cfg.pickup_orbs and not away and not self._must_roll(st):
             if (act := self._orb_step(screen, image, st, executor, now, planning)) is not None:
                 return act
@@ -779,33 +784,63 @@ class InGameBrain:
         explain.info("[%s] Hạ shop để nhìn quanh sân (cầu rơi, bảng máu)", st.round_text)
         return "look_around"
 
-    def _sell_unneeded(self, st: GameState, cfg: GameConfig, executor: Executor) -> str | None:
-        """Bán tướng dự bị không dùng tới (từ giai đoạn 3, khi bàn đã đủ quân): tướng 1 sao ngoài bài nằm ở hàng
-        chờ mà không phải cặp sắp lên 2 sao. Trận thử 14: bot mua tướng rồi để mãi ở hàng chờ, vừa chật chỗ vừa
-        mất vàng lãi. Tướng chưa rõ tên, tướng 2 sao và tướng của bài thì giữ."""
+    def _sell_unneeded(self, st: GameState, cfg: GameConfig, executor: Executor, for_orbs: bool = False) -> str | None:
+        """Bán tướng dự bị không còn dùng (từ giai đoạn 3, hoặc sớm hơn khi hàng chờ chật), khi bàn đã đủ quân.
+
+        Thứ tự bán: tướng ngoài bài; tướng chỉ dùng ở cấp đã qua hay tướng giữ chỗ khi hàng chờ chật; tướng 2 sao ngoài
+        bài nằm hàng chờ (từ giai đoạn 4 hay khi chật). Giữ: tướng chưa rõ tên, tướng săn 3 sao chưa đủ 9 bản, tướng của
+        đội hình cuối và đội hình cấp hiện tại/cấp kế, cặp sắp lên sao, tướng vừa mua. `for_orbs`: hàng chờ còn dưới 2 ô
+        trống mà sắp nhặt cầu (cầu có thể ra tướng, hàng chờ đầy thì không nhận được). Trận thử 14, 16: hàng chờ đầy."""
         level = st.level or 0
         rnd = st.round or self._last_round
         stage = rnd[0] if rnd else 1
         if not st.bench or not st.bench_stars:
             return None
-        crowded = sum(1 for b in st.bench if b) > self.cfg.bench_cap
+        used = sum(1 for b in st.bench if b)
+        crowded = used > self.cfg.bench_cap or for_orbs
         if stage < 3 and not crowded:
             return None
         if max(st.board_units, self._board_est, len(self.board_names)) < level:
             return None  # bàn còn thiếu quân: tướng ở hàng chờ sẽ được đưa lên
+        comp = self.comp
+        keep_now = (set(comp.units) | set(comp.board_for(level)) | set(comp.board_for(level + 1))) if comp else set()
         holds = self._holds(st) if crowded else set()
+        on_board = set(self.board_names.values())
+        now = self.clock()
+        best: tuple[tuple, int, str] | None = None
         for i, name in enumerate(self.roster.bench):
             if name is None or name == "?" or i >= len(st.bench) or not st.bench[i]:
                 continue
             star = st.bench_stars[i] if i < len(st.bench_stars) else None
-            if star != 1 or (name in cfg.wanted and name not in holds):
+            if star is None or star >= 3:
                 continue
-            if self.roster.owned[name] % 3 == 2 and stage < 5:
-                continue  # còn 1 bản nữa là lên 2 sao: giữ tới hết giai đoạn 4
-            if self.clock() - self._bought_at.get(name, -1e9) < SELL_AFTER_BUY_S:
+            if name in cfg.three_star and self.roster.owned[name] < 9:
+                continue  # đang săn 3 sao
+            if now - self._bought_at.get(name, -1e9) < SELL_AFTER_BUY_S:
                 continue  # vừa mua: không bán ngay (mua rồi bán quay vòng là mất vàng)
-            return self._sell(i, executor, "tướng dự bị ngoài bài, bàn đã đủ quân: bán lấy vàng và chỗ trống")
-        return None
+            if star == 2:
+                if name in keep_now or name in on_board or not (stage >= 4 or crowded):
+                    continue
+                rank, why = 2, f"{name} 2 sao ngoài bài nằm hàng chờ"
+            else:
+                if name in cfg.wanted and name not in holds:
+                    continue
+                if self.roster.owned[name] % 3 == 2 and stage < 5:
+                    continue  # còn 1 bản nữa là lên 2 sao: giữ tới hết giai đoạn 4
+                if comp is not None and name in comp.stage_units and name not in keep_now:
+                    rank, why = 1, f"{name} chỉ dùng ở đội hình cấp đã qua"
+                elif name in holds:
+                    rank, why = 1, f"{name} là tướng giữ chỗ, hàng chờ chật"
+                else:
+                    rank, why = 0, f"{name} là tướng ngoài bài"
+            cost = self.champions[name].cost if name in self.champions else 9
+            key = (rank, self.roster.owned[name], cost)
+            if best is None or key < best[0]:
+                best = (key, i, why)
+        if best is None:
+            return None
+        tail = "chừa chỗ cho cầu rơi" if for_orbs else "bán lấy vàng và chỗ trống"
+        return self._sell(best[1], executor, f"tướng dự bị không dùng: {best[2]}, bàn đã đủ quân: {tail}")
 
     def _all_in_sell(self, st: GameState, cfg: GameConfig, executor: Executor) -> str | None:
         """Máu ở mức all in (`economy.allin_hp`): bán tướng dự bị 1 sao ở hàng chờ lấy vàng roll.
@@ -827,6 +862,8 @@ class InGameBrain:
                 continue  # chưa đọc được sao thì không bán (có thể là tướng 2 sao)
             if name == "?":
                 continue  # chưa rõ tên: có thể là tướng của bài, không bán
+            if name in cfg.three_star and self.roster.owned[name] < 9:
+                continue  # đang săn 3 sao
             if self.roster.owned[name] % 3 == 2:
                 continue
             if name in cfg.wanted and name not in on_board:
@@ -913,6 +950,8 @@ class InGameBrain:
             executor.tap(*pt, f"mua {name} (ô {slot + 1}, còn {gold} vàng)", quick=k < len(slots) - 1)
             explain.info("[%s] Mua %s: %s", st.round_text, name, self._buy_reason(name, st))
             self._bought_at[name] = self.clock()
+            if name in (self.active or self.cfg).three_star and self.roster.owned[name] == 9:
+                explain.info("[%s] Lên 3 sao %s (đủ 9 bản)", st.round_text, name)
             self.roster.bought(name, st.bench)
             if gold is not None and name in self.champions:
                 gold -= self.champions[name].cost
@@ -1052,6 +1091,12 @@ class InGameBrain:
                          self.roster.owned[name], why)
 
     def _buy_reason(self, name: str, st: GameState | None = None) -> str:
+        why = self._buy_reason_base(name, st)
+        if name in (self.active or self.cfg).three_star:
+            why += f" | săn 3 sao {name}: có {self.roster.owned[name] + 1}/9 bản"
+        return why
+
+    def _buy_reason_base(self, name: str, st: GameState | None = None) -> str:
         comp = self.comp
         n = self.roster.owned[name]
         if comp and name in comp.units:
@@ -1381,7 +1426,7 @@ class InGameBrain:
         comp = self.comp
         if comp is None or not comp.requires:
             return None
-        for name in comp.core:
+        for name in comp.star3 or comp.core:
             n = self.roster.owned[name]
             if 3 <= n < 9:
                 return f"{n} bản {name}"
