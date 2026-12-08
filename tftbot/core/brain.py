@@ -73,6 +73,11 @@ class InGameBrain:
     _blocked_hexes: set[tuple[int, int]] = field(default_factory=set)
     _pending_place: tuple[tuple[int, int], int] | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo)
     _last_round: tuple[int, int] | None = None
+    _pending_buy: tuple | None = None  # (ô shop, tên, vàng lúc bấm, sổ hàng chờ cũ, số bản cũ)
+    _buy_blocked: bool = False
+    _buy_blocked_round: tuple[int, int] | None = None
+    _board_round: tuple[int, int] | None = None
+    _board_est: int = 0  # số tướng trên bàn ước tính trong vòng hiện tại
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -89,6 +94,8 @@ class InGameBrain:
         self.roster.reset()
         self._blocked_hexes.clear()
         self._pending_place = None
+        self._pending_buy = None
+        self._buy_blocked = False
         self._last_round = None
         self.last_state = None
         log.info("Bộ não: bắt đầu trận mới")
@@ -120,8 +127,16 @@ class InGameBrain:
         if self.last_state is None or st.summary() != self.last_state.summary():
             log.info("Trạng thái: %s", st.summary())
         self.last_state = st
-        if st.bench:
+        if st.bench and st.enemies == 0:
             self.roster.sync(st.bench)
+        elif st.bench:
+            # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
+            st.bench = [n is not None for n in self.roster.bench]
+        if st.round is not None and st.round != self._board_round:
+            self._board_round, self._board_est = st.round, 0
+        if st.enemies == 0:
+            self._board_est = max(self._board_est, st.board_units)
+        self._check_pending_buy(st)
         self._check_pending_place(st)
         now = self.clock()
         # Có quân địch/quái trên bàn = đang giao tranh (kể cả khi shop mở che mất chữ Combat):
@@ -139,7 +154,7 @@ class InGameBrain:
             if slot is not None and (act := self._sell(slot, executor)):
                 return act
 
-        buys = plan_buys(st, self.roster, self.cfg, self.champions)
+        buys = plan_buys(st, self.roster, self.cfg, self.champions) if not self._buy_blocked else []
         if buys:
             return self._buy(buys[0], st, executor)
 
@@ -184,8 +199,32 @@ class InGameBrain:
         assert name is not None
         pt = self.layout.ratio_to_point(self.layout.raw("shop.buy")[slot])
         executor.tap(*pt, f"mua {name} (ô {slot + 1}, còn {st.gold} vàng)")
+        self._pending_buy = (slot, name, st.gold, list(self.roster.bench), self.roster.owned[name])
         self.roster.bought(name, st.bench)
         return f"buy:{name}"
+
+    def _check_pending_buy(self, st: GameState) -> None:
+        """Mua mà vàng không giảm và tướng vẫn nằm trong shop = mua hụt (thường vì hàng chờ đầy).
+
+        Khi đó hoàn lại sổ ghi và tạm ngừng mua tới khi hàng chờ có chỗ trống hoặc sang vòng mới,
+        để không bấm mãi vào một ô shop."""
+        if self._buy_blocked and (st.round != self._buy_blocked_round or self._bench_has_room(st)):
+            self._buy_blocked = False
+        if self._pending_buy is None:
+            return
+        slot, name, gold, bench, owned = self._pending_buy
+        self._pending_buy = None
+        if st.gold is None or gold is None or not st.shop_open:
+            return
+        if st.gold >= gold and st.shop[slot] == name:
+            log.info("Mua %s không được (vàng không giảm): tạm ngừng mua", name)
+            self.roster.bench = bench
+            self.roster.owned[name] = owned
+            self._buy_blocked = True
+            self._buy_blocked_round = st.round
+
+    def _bench_has_room(self, st: GameState) -> bool:
+        return st.enemies == 0 and bool(st.bench) and not all(st.bench)
 
     def _sell(self, slot: int, executor: Executor) -> str | None:
         drop = self._pt("sell_drop")
@@ -204,10 +243,13 @@ class InGameBrain:
         if st.board_units <= before:
             # tướng không lên bàn (ô đã có tướng hoặc kéo trượt): lần sau thử ô khác
             self._blocked_hexes.add(hex_)
+            self._board_est = max(before, st.board_units)
 
     def _place(self, st: GameState, executor: Executor) -> str | None:
         level = st.level or 0
-        if not st.bench or st.board_units >= level:
+        # Thanh máu hay bị che nên số tướng đếm được lúc lên lúc xuống; dùng số lớn nhất trong
+        # vòng này cộng số lần đã kéo, để không kéo đè lên ô có tướng (game sẽ đổi chỗ hai tướng).
+        if not st.bench or max(st.board_units, self._board_est) >= level:
             return None
         slot = next((i for i, occ in enumerate(st.bench) if occ), None)
         if slot is None:
@@ -225,6 +267,7 @@ class InGameBrain:
         executor.drag(*src, *dst, f"đưa tướng ô chờ {slot + 1} lên bàn (hàng {r + 1}, cột {c + 1})")
         self._blocked_hexes.add(target)  # ô này giờ đã có tướng
         self._pending_place = (target, st.board_units)
+        self._board_est = max(st.board_units, self._board_est) + 1
         self.roster.moved_to_board(slot)
         return f"place:{slot}->{r},{c}"
 

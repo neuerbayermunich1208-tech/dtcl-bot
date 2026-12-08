@@ -107,6 +107,14 @@ def test_full_bench_only_buys_third_copy() -> None:
     assert plan_buys(st, roster, cfg, CHAMPS) == [1]
 
 
+def test_keeps_one_bench_slot_free() -> None:
+    cfg = GameConfig(wanted=["Jax"])
+    st = state(bench=[True] * 8 + [False], shop=["Jax", None, None, None, None])
+    assert plan_buys(st, Roster(), cfg, CHAMPS) == []  # mua thì đầy, nhịp sau lại bán chính nó
+    st = state(bench=[True] * 7 + [False] * 2, shop=["Jax", None, None, None, None])
+    assert plan_buys(st, Roster(), cfg, CHAMPS) == [0]
+
+
 def test_fillers_stop_after_stage_or_when_board_full() -> None:
     cfg = GameConfig(fill_until_stage=2)
     st = state(round=(3, 2), shop=["Taric"] + [None] * 4)
@@ -180,6 +188,39 @@ def test_brain_opens_shop_then_buys(layout) -> None:  # type: ignore[no-untyped-
     assert brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout) == "buy:Zoe"
     assert ex.actions[1][2:] == (392, 122)
     assert brain.roster.owned["Zoe"] == 1
+
+
+def test_brain_stops_buying_when_buy_fails(layout) -> None:  # type: ignore[no-untyped-def]
+    # Lúc giao tranh hàng chờ trông trống (thanh máu bị ẩn) nhưng thật ra đầy: mua không được.
+    shop = ["Zoe", None, None, None, None]
+    st = state(gold=20, shop=shop, enemies=3, bench=[False] * 9)
+    brain, _ = make_brain(layout, [st, st, st])
+    ex = DryRunExecutor()
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    assert brain(Screen.PLANNING, blank, ex, layout) == "buy:Zoe"
+    assert brain(Screen.PLANNING, blank, ex, layout) != "buy:Zoe"  # vàng không giảm: ngừng mua
+    assert brain.roster.owned["Zoe"] == 0 and brain.roster.bench == [None] * 9
+    assert brain(Screen.PLANNING, blank, ex, layout) != "buy:Zoe"
+
+
+def test_brain_uses_roster_for_bench_during_combat(layout) -> None:  # type: ignore[no-untyped-def]
+    st = state(gold=20, shop=["Jax", None, None, None, None], enemies=3, bench=[False] * 9)
+    brain, _ = make_brain(layout, [st], cfg=GameConfig(wanted=["Jax"]))
+    brain.roster.bench = ["Zoe"] * 8 + [None]
+    assert brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), DryRunExecutor(), layout) != "buy:Jax"
+
+
+def test_brain_does_not_overplace_when_board_count_flickers(layout) -> None:  # type: ignore[no-untyped-def]
+    # Thực tế có 5 tướng trên bàn, nhưng có nhịp thanh máu bị che chỉ đếm được 1.
+    bench = [False, True, True, True] + [False] * 5
+    full = state(level=5, board_units=5, bench=bench, shop_open=False)
+    flicker = state(level=5, board_units=1, bench=bench, shop_open=False)
+    brain, _ = make_brain(layout, [full, flicker, flicker, flicker])
+    brain.cfg.open_shop_interval_s = 1e9
+    brain._last_open_shop = 0.0
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    for _ in range(4):
+        assert not brain(Screen.PLANNING, blank, DryRunExecutor(), layout).startswith("place")
 
 
 def test_brain_places_unit_when_board_below_level(layout) -> None:  # type: ignore[no-untyped-def]

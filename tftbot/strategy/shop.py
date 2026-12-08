@@ -84,7 +84,8 @@ def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict
 
     - Tướng trong `cfg.wanted` trước, rồi tướng đã có bản (để lên sao), rồi tướng rẻ để lấp
       bàn cờ ở đầu trận.
-    - Luôn giữ lại `cfg.reserve_gold`. Hàng chờ đầy thì chỉ mua bản thứ 3 (game tự ghép, không tốn ô).
+    - Luôn giữ lại `cfg.reserve_gold`. Hàng chờ chỉ còn 1 ô thì chỉ mua bản thứ 3 (game tự ghép,
+      không tốn ô).
     """
     if state.gold is None or not state.shop_open:
         return []
@@ -117,7 +118,9 @@ def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict
         if cost > budget:
             continue
         completes = counts[name] % 3 == 2
-        if free <= 0 and not completes:
+        # Luôn chừa 1 ô trống ở hàng chờ: nếu mua cho đầy thì nhịp sau bot lại bán chính tướng
+        # vừa mua (ít bản nhất), thành vòng mua-bán mất vàng.
+        if free <= 1 and not completes:
             continue
         picks.append(slot)
         budget -= cost
