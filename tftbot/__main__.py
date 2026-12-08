@@ -201,6 +201,13 @@ def cmd_comps(cfg: BotConfig, args: argparse.Namespace) -> None:
     print("Chọn: python -m tftbot run --comp <khóa>   hoặc ghi `comp: <khóa>` trong mục game của config/bot.yaml")
 
 
+def cmd_panel(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Mở bảng điều khiển trên trình duyệt: chọn đội hình, Bắt đầu/Dừng, trạng thái trực tiếp, bảng chấm."""
+    from tftbot.ui.panel import serve
+
+    serve(cfg, args.port, open_browser=not args.no_browser)
+
+
 def cmd_scorecard(cfg: BotConfig, args: argparse.Namespace) -> None:
     """In bảng chấm các bước cơ bản của một trận, đọc từ file log."""
     from pathlib import Path
@@ -283,6 +290,11 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--log", default=None, help="File log chính; bỏ trống thì lấy file mới nhất có trận đấu")
     sc.add_argument("--game", type=int, default=-1, help="Trận thứ mấy trong file (1 = đầu, -1 = cuối)")
     sc.set_defaults(func=cmd_scorecard)
+
+    pn = sub.add_parser("panel", help="Mở bảng điều khiển (giao diện) trên trình duyệt")
+    pn.add_argument("--port", type=int, default=8765)
+    pn.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt")
+    pn.set_defaults(func=cmd_panel)
 
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)

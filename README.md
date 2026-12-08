@@ -239,6 +239,19 @@ vàng là 3 sao (3 sao chưa thấy trong trận thử). Khi bàn đã đủ ng�
 đè lên tướng 1 sao yếu nhất trên bàn để hai tướng đổi chỗ: ưu tiên thay tướng ngoài bài. Bot không thay tướng
 chính của bài bằng tướng ngoài bài, và không thay tướng đang cầm đồ.
 
+
+## Bảng điều khiển (giao diện)
+
+Bấm đúp `Mo_bang_dieu_khien.bat` (hoặc chạy `python -m tftbot panel`), trình duyệt mở trang `http://127.0.0.1:8765`:
+
+- chọn đội hình meta cho trận (xem luôn đội hình đầu, giữa, cuối trận và hệ kích được), hoặc để bot tự chọn;
+- nút Bắt đầu và Dừng, số trận muốn chơi;
+- trạng thái trực tiếp: vòng, vàng, cấp, máu, số quân trên bàn, hàng chờ, bài đang theo;
+- dòng "bot đang làm gì và vì sao";
+- bảng chấm 9 bước cơ bản của trận gần nhất.
+
+Trang chỉ mở được trên chính máy này. Để cửa sổ đen (cửa sổ lệnh) mở trong lúc dùng; đóng nó thì bot dừng.
+
 ## Chọn đội hình muốn chơi
 
 ```
