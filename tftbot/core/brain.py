@@ -93,6 +93,7 @@ class InGameBrain:
     _last_orb_pt: tuple[int, int] | None = None
     _orb_round: tuple[int, int] | None = None
     _orb_taps: dict[tuple[int, int], int] = field(default_factory=dict)
+    _orb_dead: set[tuple[int, int]] = field(default_factory=set)  # ô có quả cầu không nhặt được, bỏ tới hết trận
     _half_fails: int = 0
     _blocked_hexes: set[tuple[int, int]] = field(default_factory=set)
     _pending_place: tuple | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo, ô chờ nguồn, tên tướng)
@@ -223,6 +224,9 @@ class InGameBrain:
         self._swapped.clear()
         self._swap_sell = None
         self._board_full_round = None
+        self._orb_dead.clear()
+        self._orb_taps.clear()
+        self._orb_round = None
         self._occ_hits.clear()
         if self.bench_ref is not None:
             self.bench_ref.reset()
@@ -374,14 +378,21 @@ class InGameBrain:
                 return "open_shop"
 
         # Nhặt cầu trước các việc khác: linh thú tự chạy trong lúc bot làm việc ở các nhịp sau.
-        if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s:
+        # Trận thử 13 (hạng 5): máu 15, đang roll cứu máu thì bot quay ra bấm mãi một quả cầu linh thú không tới
+        # được (mỗi lần bấm lại đóng shop), hết giờ vẫn còn 46 vàng. Đang cần roll gấp thì roll trước, cầu để sau.
+        if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s and not self._must_roll(st):
             assert self.orbs is not None
-            if st.round != self._orb_round:
+            # Chỉ đặt lại bộ đếm khi đọc được vòng MỚI: số vòng hay đọc chập chờn "4-6" <-> "?" làm bộ đếm
+            # bị xóa liên tục nên giới hạn số lần bấm không có tác dụng.
+            if st.round is not None and st.round != self._orb_round:
+                # quả cầu bấm đủ số lần ở vòng trước mà vẫn còn: không tới được, bỏ hẳn tới hết trận
+                self._orb_dead |= {c for c, n in self._orb_taps.items() if n >= MAX_ORB_TAPS}
                 self._orb_round, self._orb_taps = st.round, {}
-            found = [
-                f for f in self.orbs.find(image)
-                if self._orb_taps.get((f.center[0] // 30, f.center[1] // 30), 0) < MAX_ORB_TAPS
-            ]
+            found = []
+            for f in self.orbs.find(image):
+                cell = (f.center[0] // 30, f.center[1] // 30)
+                if cell not in self._orb_dead and self._orb_taps.get(cell, 0) < MAX_ORB_TAPS:
+                    found.append(f)
             if found:
                 self._last_orb = now
                 # đi tiếp tới quả gần chỗ vừa nhặt nhất, đỡ chạy qua chạy lại
@@ -629,6 +640,17 @@ class InGameBrain:
                 # máu thật tụt tới 0 mà bot vẫn tưởng còn 45 nên giữ 30 vàng).
                 return max(1, min(low, self.hp - blind * HP_BLIND_LOSS.get(st.round[0], 15)))
         return self.hp
+
+    def _must_roll(self, st: GameState) -> bool:
+        """Luật kinh tế đang bảo roll ngay (cứu máu hoặc đang trong cửa sổ roll) và nút roll bấm được."""
+        if not st.shop_open:
+            return False
+        eco = (self.active or self.cfg).economy
+        decided = decide_spend_why(st, eco, self.roll_done, self._reroll_hunting(st), self.streak.streak)
+        if decided is None or decided[0] != "roll":
+            return False
+        blocked = self._spend_blocked.get("roll", ())
+        return not (blocked != () and blocked == st.round)
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""

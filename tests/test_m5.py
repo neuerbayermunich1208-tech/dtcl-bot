@@ -682,6 +682,57 @@ def test_orb_skipped_after_many_taps() -> None:
     assert acts.count("pickup_orb") == 4
 
 
+def test_orb_tap_limit_survives_unread_round_and_next_round() -> None:
+    """Trận thử 13: số vòng đọc chập chờn làm bộ đếm bị xóa, bot bấm mãi một quả cầu không tới được."""
+    from tftbot.vision.objects import Found, Rect
+
+    class Orbs:
+        def find(self, image: np.ndarray) -> list:
+            return [Found("o", 0.9, Rect(600, 300, 20, 20))]
+
+    b = brain(st(round=(2, 1), board_units=5, level=3, gold=0), [])
+    b.orbs = Orbs()  # type: ignore[assignment]
+    t = [0.0]
+    b.clock = lambda: t[0]
+    acts = []
+    for i in range(12):
+        t[0] += 2
+        rnd = None if i % 2 else (2, 1)  # vòng đọc được, không đọc được, xen kẽ
+        b.reader.state = st(round=rnd, board_units=5, level=3, gold=0)  # type: ignore[attr-defined]
+        acts.append(b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout))
+    assert acts.count("pickup_orb") == 4
+    # sang vòng mới quả cầu vẫn nằm đó: bỏ hẳn, không bấm lại
+    b.reader.state = st(round=(2, 2), board_units=5, level=3, gold=0)  # type: ignore[attr-defined]
+    for _ in range(4):
+        t[0] += 2
+        assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) != "pickup_orb"
+    b.reset()
+    assert not b._orb_dead and not b._orb_taps
+
+
+def test_roll_due_goes_before_orbs() -> None:
+    """Đang trong cửa sổ roll (4-2, cấp 8, 40 vàng) thì roll trước, quả cầu để sau: bấm cầu làm đóng shop."""
+    from tftbot.vision.objects import Found, Rect
+
+    class Orbs:
+        def find(self, image: np.ndarray) -> list:
+            return [Found("o", 0.9, Rect(600, 300, 20, 20))]
+
+    s = st(round=(4, 2), level=8, gold=40, board_units=8)
+    b = brain(s, [])
+    b.orbs = Orbs()  # type: ignore[assignment]
+    t = [100.0]
+    b.clock = lambda: t[0]
+    assert b._must_roll(s)
+    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) != "pickup_orb"
+    # hết vàng để roll thì quay lại nhặt cầu
+    s2 = st(round=(4, 2), level=8, gold=4, board_units=8)
+    b.reader.state = s2  # type: ignore[attr-defined]
+    assert not b._must_roll(s2)
+    t[0] += 5
+    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) == "pickup_orb"
+
+
 def test_own_name_saved_and_loaded(tmp_path) -> None:  # type: ignore[no-untyped-def]
     b = brain(st(), [])
     b.name_file = tmp_path / "own_name.txt"
