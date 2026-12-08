@@ -231,7 +231,9 @@ class InGameBrain:
 
         Khi đó hoàn lại sổ ghi và tạm ngừng mua tới khi hàng chờ có chỗ trống hoặc sang vòng mới,
         để không bấm mãi vào một ô shop."""
-        if self._buy_blocked and (st.round != self._buy_blocked_round or self._bench_has_room(st)):
+        # Chỉ mở lại khi sang vòng mới (hoặc sau khi bot tự bán/đưa tướng lên bàn, xem _sell/_place):
+        # hàng chờ "trông trống" không đáng tin vì lúc đánh sân khách thanh máu hàng chờ bị ẩn.
+        if self._buy_blocked and st.round is not None and st.round != self._buy_blocked_round:
             self._buy_blocked = False
         if self._pending_buy is None:
             return
@@ -304,6 +306,7 @@ class InGameBrain:
         src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
         executor.drag(*src, *drop, f"bán {self.roster.bench[slot]} (ô chờ {slot + 1})")
         self.roster.sold(slot)
+        self._buy_blocked = False  # vừa có chỗ trống thật
         return f"sell:{slot}"
 
     def _check_pending_place(self, st: GameState) -> None:
@@ -340,6 +343,7 @@ class InGameBrain:
         self._pending_place = (target, st.board_units)
         self._board_est = max(st.board_units, self._board_est) + 1
         self.roster.moved_to_board(slot)
+        self._buy_blocked = False  # vừa có chỗ trống thật
         return f"place:{slot}->{r},{c}"
 
     def identify_item(self, image: np.ndarray, unit: CarouselUnit) -> ItemInfo | None:
