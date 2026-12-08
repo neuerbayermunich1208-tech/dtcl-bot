@@ -64,7 +64,11 @@ def target_level(rnd: Round | None, cfg: EconomyConfig, streak: int = 0) -> int 
     định lên 6 trong giai đoạn 3 (reroll tướng 1 vàng, dừng cấp 5) thì giữ nguyên.
     """
     base = plan_level(rnd, cfg)
-    if base is None or rnd is None or cfg.win_streak_min <= 0 or streak < cfg.win_streak_min:
+    if base is None or rnd is None:
+        return base
+    if streak <= -2 and rnd[0] == 2 and base > 3:
+        return base - 1  # đang thua chuỗi ở giai đoạn 2: lên cấp chậm một mốc, giữ vàng (4 ở 2-3, 5 ở 2-7)
+    if cfg.win_streak_min <= 0 or streak < cfg.win_streak_min:
         return base
     if rnd >= (4, 1) or (plan_level((3, 7), cfg) or 0) < 6:
         return base
@@ -182,7 +186,9 @@ def decide_spend_why(
         short = False
         if st.xp is not None and st.xp[1] > st.xp[0]:
             need = -(-(st.xp[1] - st.xp[0]) // 4) * cfg.xp_cost
-            short = gold - need < cfg.xp_keep_gold
+            # BunnyMuffins (Set 19): từ cấp 6 trở lên chỉ lên cấp khi sau đó còn >= 30 vàng.
+            keep = cfg.level_keep_gold if level >= 6 else cfg.xp_keep_gold
+            short = gold - need < keep
         if target is not None and level < target and not short and gold - cfg.xp_cost >= cfg.xp_keep_gold:
             if target != plan_level(st.round, cfg):
                 return "buy_xp", f"chuỗi thắng {streak}: lên cấp {target} sớm để giữ chuỗi"

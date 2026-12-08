@@ -91,6 +91,18 @@ Nguồn: video "FLOWCHART LEO RANK MÙA 19" (youtube.com/watch?v=CPQrwzmMTzc), �
 | Chủ lực cận chiến đứng mép để vòng ra sau địch | **mới**: Qiyana ở hàng 1 cột 7 |
 | Đầu trận đứng dồn, giữa/cuối trận giãn ra tránh chiêu diện rộng | một phần (vị trí của bài đã giãn); chưa đổi theo giai đoạn |
 
+## 9. Lên cấp và kinh tế (BunnyMuffins, "How to Level + Econ in Set 19", youtube.com/watch?v=b58kc-L5RJI, đọc phụ đề)
+
+| Nguyên tắc | Bot |
+|---|---|
+| Từ cấp 6, chỉ lên cấp nếu lên xong còn ≥ 30 vàng | **mới**: `level_keep_gold: 30` (tính theo xp đọc được) |
+| Không đủ vàng lên cấp trong vòng thì đừng bấm XP lẻ | **mới** (trận thử 10: còn 2 vàng vẫn cấp 7) |
+| Thua chuỗi: cấp 4 ở 2-3, 5 ở 2-7 (giữ vàng) | **mới**: thua ≥ 2 ở giai đoạn 2 thì mốc chậm một cấp |
+| Thắng chuỗi: cấp 6 ở 3-1 | có (từ af9857e) |
+| Không roll dưới 10 vàng trừ khi còn 1–2 "mạng" (~15 máu/mạng) | có (≤30 máu giữ 10, ≤15 roll hết) |
+| Reroll 1 vàng: thiếu 1 bản 3 sao thì roll tới khi ra | một phần (`reroll_hunt_keep`) |
+| Lõi: thắng chuỗi ưu tiên đồ, thua chuỗi ưu tiên kinh tế | chưa |
+
 ## Nguồn
 
 - https://seemeta.com/en/tft/set-19/best-comps , https://seemeta.com/en/tft/set-19/tier-list

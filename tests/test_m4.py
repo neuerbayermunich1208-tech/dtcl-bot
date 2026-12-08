@@ -269,4 +269,18 @@ def test_no_xp_when_gold_cannot_finish_level() -> None:
     kind = decide_spend(s, ECO)
     assert kind != "buy_xp"
     assert decide_spend(st(round=(4, 2), level=7, gold=70, xp=(0, 60)), ECO) == "buy_xp"
-    assert decide_spend(st(round=(4, 2), level=7, gold=27, xp=(48, 60)), ECO) == "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=45, xp=(48, 60)), ECO) == "buy_xp"
+
+
+def test_from_level_six_keep_thirty_gold_after_leveling() -> None:
+    # 4-2 cấp 7, xp 24/60: cần 36 vàng; 60 vàng thì còn 24 < 30 nên chưa lên
+    assert decide_spend(st(round=(4, 2), level=7, gold=60, xp=(24, 60)), ECO) != "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=70, xp=(24, 60)), ECO) == "buy_xp"
+    # cấp 5 thì không giữ 30
+    assert decide_spend(st(round=(3, 2), level=5, gold=20, xp=(10, 20)), ECO) == "buy_xp"
+
+
+def test_lose_streak_levels_later_in_stage_two() -> None:
+    assert target_level((2, 1), ECO, streak=-2) == 3
+    assert target_level((2, 5), ECO, streak=-3) == 4
+    assert target_level((3, 2), ECO, streak=-3) == 6
