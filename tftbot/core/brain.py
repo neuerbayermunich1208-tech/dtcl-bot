@@ -29,6 +29,8 @@ from tftbot.vision.screen_detector import Screen
 log = logging.getLogger(__name__)
 
 # Thứ tự ô bàn cờ để đặt tướng (hàng, cột): hàng giữa trước, từ giữa ra hai bên.
+HP_INTERVAL_S = 8.0  # đọc máu mỗi bấy nhiêu giây
+
 PLACE_ORDER: list[tuple[int, int]] = [
     (r, c) for r in (1, 2, 0, 3) for c in (3, 2, 4, 1, 5, 0, 6)
 ]
@@ -79,6 +81,9 @@ class InGameBrain:
     _buy_blocked_round: tuple[int, int] | None = None
     _board_round: tuple[int, int] | None = None
     _board_est: int = 0  # số tướng trên bàn ước tính trong vòng hiện tại
+    own_name: str | None = None  # tên mình trong trận, học từ nhãn trên đầu linh thú
+    hp: int | None = None
+    _last_hp_read: float = -1e9
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
 
@@ -103,6 +108,7 @@ class InGameBrain:
         self._spend_blocked.clear()
         self._last_round = None
         self.last_state = None
+        self.hp = None  # giữ own_name: cùng tài khoản thì tên không đổi giữa các trận
         log.info("Bộ não: bắt đầu trận mới")
 
     def __call__(self, screen: Screen, image: np.ndarray, executor: Executor, layout: Layout) -> str:
@@ -137,6 +143,7 @@ class InGameBrain:
         elif st.bench:
             # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
             st.bench = [n is not None for n in self.roster.bench]
+        self._update_hp(st, image, now=self.clock())
         if st.round is not None and st.round != self._board_round:
             self._board_round, self._board_est = st.round, 0
         if st.enemies == 0:
@@ -231,6 +238,23 @@ class InGameBrain:
             self.roster.owned[name] = owned
             self._buy_blocked = True
             self._buy_blocked_round = st.round
+
+    def _update_hp(self, st: GameState, image: np.ndarray, now: float) -> None:
+        """Đọc máu của mình, thưa thôi (mỗi lần OCR cả bảng mất ~1 giây). Shop mở thì bảng bị che."""
+        if not st.shop_open and now - self._last_hp_read >= HP_INTERVAL_S:
+            self._last_hp_read = now
+            if self.own_name is None:
+                if st.enemies == 0:
+                    self.own_name = self.reader.find_own_name(image)
+                    if self.own_name:
+                        log.info("Tên mình trong trận: %s", self.own_name)
+            else:
+                hp = self.reader.read_hp(image, self.own_name)
+                if hp is not None:
+                    if hp != self.hp:
+                        log.info("Máu: %s", hp)
+                    self.hp = hp
+        st.hp = self.hp
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""

@@ -53,15 +53,17 @@ buttons:
   close_popup_ingame: [0.846, 0.185]
   open_shop: [0.945, 0.9]       # bấm vào ô vàng góc dưới phải để mở shop khi shop đang đóng
 
-# Vùng đọc OCR (M3). hp chưa đo được vì ảnh mẫu đã che danh sách người chơi; thiếu thì bot bỏ qua máu.
+# Vùng đọc OCR (M3).
 ocr_regions:
   gold: [0.925, 0.86, 0.07, 0.085]
   level: [0.082, 0.905, 0.034, 0.07]
   xp: [0.02, 0.77, 0.09, 0.045]
   round: [0.31, 0.0, 0.115, 0.055]
-  # hp: CHƯA đặt. Máu nằm trong bảng người chơi bên phải, xếp theo máu nên dòng của mình đổi chỗ
-  # (đo 2026-12-08: lúc đứng dòng 1, lúc dòng 4, lúc cuối). Cần tìm dòng có tên mình rồi mới đọc số;
-  # một vùng cố định sẽ đọc nhầm máu người khác.
+
+# Bảng người chơi bên phải (tên + máu, không gồm ảnh đại diện). Bảng xếp theo máu nên dòng của
+# mình đổi chỗ: bot tìm dòng có tên mình (học từ nhãn trên đầu linh thú) rồi đọc số bên dưới.
+# Bị shop che khi shop mở. Đo trên máy thật 2026-12-08.
+player_list: [0.828, 0.097, 0.129, 0.6]
 
 # Shop (M3): 5 ô, đánh số từ trái sang. names = vùng tên tướng, buy = điểm bấm để mua.
 shop:
