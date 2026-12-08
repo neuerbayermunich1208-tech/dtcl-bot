@@ -586,3 +586,78 @@ def test_gold_augments_are_kept() -> None:
     kind, idx, _ = augment_decision(["g11", "Gain 28 Gold", "zzz"], None, generic, set())
     assert (kind, idx) == ("pick", 1) or idx != 1  # không quay bỏ lõi cho vàng
     assert augment_decision(["g11", "Gain 28 Gold", "zzz"], None, generic, {0, 2})[:2] == ("pick", 1)
+
+
+# ---- bản sửa trên máy thật (trận 6–8) ------------------------------------------------------
+
+def test_transition_keeps_bench_names_and_drags_nothing() -> None:
+    s = st(round=(3, 6), bench=[False] * 9, board_units=0, level=5)
+    b = brain(s, [])
+    b.roster.bench[:3] = ["Zoe", "Vi", "Jinx"]
+    b.board_names[(0, 3)] = "Annie"
+    ex = DryRunExecutor()
+    b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert b.roster.bench[:3] == ["Zoe", "Vi", "Jinx"]
+    assert not any(a[0] == "drag" for a in ex.actions)
+
+
+def test_sync_ignores_frame_losing_many_names() -> None:
+    s = st(round=(3, 2), bench=[False, False, True] + [False] * 6, board_units=4, level=4)
+    b = brain(s, [])
+    b.roster.bench[:3] = ["Zoe", "Vi", "Jinx"]
+    b(Screen.COMBAT, BLANK, DryRunExecutor(), b.layout)
+    assert b.roster.bench[:3] == ["Zoe", "Vi", "Jinx"]
+
+
+def test_half_item_dropped_after_two_failures() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names[(3, 3)] = "Jinx"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["bf_sword", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    b._item_half = ("Jinx", "Infinity Edge", (3, 3), "bf_sword")
+    ex = DryRunExecutor()
+    for rnd in ((3, 2), (3, 3)):
+        b.reader.state = st(round=rnd, bench=[False] * 9, board_units=5, level=5)  # type: ignore[attr-defined]
+        assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
+        b(Screen.PLANNING, BLANK, ex, b.layout)  # mảnh không rời bệ
+    assert b._item_half is None
+
+
+def test_orb_skipped_after_many_taps() -> None:
+    from tftbot.vision.objects import Found, Rect
+
+    class Orbs:
+        def find(self, image: np.ndarray) -> list:
+            return [Found("o", 0.9, Rect(600, 300, 20, 20))]
+
+    b = brain(st(round=(2, 1), board_units=5, level=3, gold=0), [])
+    b.orbs = Orbs()  # type: ignore[assignment]
+    t = [0.0]
+    b.clock = lambda: t[0]
+    acts = []
+    for _ in range(6):
+        t[0] += 2
+        acts.append(b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout))
+    assert acts.count("pickup_orb") == 4
+
+
+def test_own_name_saved_and_loaded(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    b = brain(st(), [])
+    b.name_file = tmp_path / "own_name.txt"
+    b.own_name = "Bonsai"
+    b._save_name()
+    b2 = brain(st(), [])
+    b2.name_file = b.name_file
+    b2.load_name()
+    assert b2.own_name == "Bonsai"
+
+
+def test_hp_read_on_carousel() -> None:
+    b = brain(st(), [])
+    b.own_name = "me"
+    b.reader = HpReader(st(), 46)  # type: ignore[assignment]
+    b.cfg = b.cfg.model_copy(update={"carousel": False})
+    b(Screen.CAROUSEL, BLANK, DryRunExecutor(), b.layout)
+    assert b.reader.calls == 1  # type: ignore[attr-defined]

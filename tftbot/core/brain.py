@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -37,6 +38,8 @@ HP_INTERVAL_S = 8.0  # đọc máu mỗi bấy nhiêu giây
 HP_STALE_S = 20.0    # quá bấy nhiêu giây chưa đọc được máu thì chưa mở shop lại (shop che bảng máu)
 HP_WAIT_S = 5.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
 MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
+MAX_ORB_TAPS = 4      # bấm một quả cầu quá bấy nhiêu lần trong vòng mà vẫn còn thì bỏ qua (trận thử: >20 lần)
+HALF_MAX_FAILS = 2    # kéo mảnh 2 của món ghép dở hỏng bấy nhiêu lần thì bỏ món đó
 HP_BLIND_ROUNDS = 3  # từ giai đoạn 3, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
 
 PLACE_ORDER: list[tuple[int, int]] = [
@@ -82,6 +85,9 @@ class InGameBrain:
     _last_open_shop: float = -1e9
     _last_orb: float = -1e9
     _last_orb_pt: tuple[int, int] | None = None
+    _orb_round: tuple[int, int] | None = None
+    _orb_taps: dict[tuple[int, int], int] = field(default_factory=dict)
+    _half_fails: int = 0
     _blocked_hexes: set[tuple[int, int]] = field(default_factory=set)
     _pending_place: tuple[tuple[int, int], int] | None = None  # (ô bàn cờ, số tướng trên bàn lúc kéo)
     _last_round: tuple[int, int] | None = None
@@ -91,6 +97,7 @@ class InGameBrain:
     _board_round: tuple[int, int] | None = None
     _board_est: int = 0  # số tướng trên bàn ước tính trong vòng hiện tại
     own_name: str | None = None  # tên mình trong trận, học từ nhãn trên đầu linh thú
+    name_file: Path | None = None  # nơi lưu tên mình giữa các lần chạy (logs/, không commit)
     hp: int | None = None
     _last_hp_read: float = -1e9
     _hp_raw: int | None = None  # lần đọc máu gần nhất, chưa xác nhận
@@ -119,6 +126,7 @@ class InGameBrain:
     _unknown_target: str | None = None
     _reclaim_round: tuple[int, int] | None = None
     _xp_round: tuple[int, int] | None = None
+    _transition_round: tuple[int, int] | None = None
     _xp_buys: int = 0
     _full_units: set[str] = field(default_factory=set)  # tướng không nhận thêm món '?' trong vòng này
     _full_round: tuple[int, int] | None = None
@@ -212,6 +220,8 @@ class InGameBrain:
         if not self.cfg.enabled:
             return "wait"
         if screen is Screen.CAROUSEL:
+            # Ở vòng đi chợ bảng người chơi luôn hiện (không có shop che): tranh thủ đọc máu.
+            self._update_hp(GameState(round=self._last_round, shop_open=False, enemies=1), image, self.clock())
             return self._carousel(image, executor) if self.cfg.carousel else "wait"
         if screen in (Screen.PLANNING, Screen.COMBAT):
             return self._board_phase(screen, image, executor)
@@ -262,7 +272,16 @@ class InGameBrain:
         if self.last_state is None or st.summary() != self.last_state.summary():
             log.info("Trạng thái: %s", st.summary())
         self.last_state = st
-        if st.bench and st.enemies == 0:
+        # Cuối vòng chuẩn bị game ẩn mọi thanh máu vài giây: đọc ra bàn 0, hàng chờ trống. Đó là chuyển
+        # cảnh, không phải bàn trống thật: không xóa sổ tên, không kéo thả gì (trận thử 7: tướng thành "?").
+        transition = st.enemies == 0 and st.board_units == 0 and (self._board_est > 0 or bool(self.board_names))
+        lost = sum(1 for i, occ in enumerate(st.bench[:9]) if not occ and self.roster.bench[i] is not None)
+        if transition or lost >= 2:
+            if transition and st.round != self._transition_round:
+                self._transition_round = st.round
+                log.info("Chuyển cảnh (thanh máu bị ẩn): tạm không kéo thả")
+            st.bench = [n is not None for n in self.roster.bench]
+        elif st.bench and st.enemies == 0:
             self.roster.sync(st.bench)
         elif st.bench:
             # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
@@ -277,17 +296,18 @@ class InGameBrain:
         self._update_hp(st, image, now=self.clock())
         if st.round is not None and st.round != self._board_round:
             self._board_round, self._board_est = st.round, 0
-        if st.enemies == 0:
+        if st.enemies == 0 and not transition:
             self._board_est = max(self._board_est, st.board_units)
         cfg = self._refresh_active(st)
         self._prune_board_names()
         self._check_pending_buy(st)
-        self._check_pending_place(st)
+        if not transition:
+            self._check_pending_place(st)
         self._check_pending_spend(st)
         now = self.clock()
         # Có quân địch/quái trên bàn = đang giao tranh (kể cả khi shop mở che mất chữ Combat):
         # không kéo thả tướng, vì game không cho và thanh máu hàng chờ bị ẩn.
-        planning = screen is Screen.PLANNING and st.enemies == 0
+        planning = screen is Screen.PLANNING and st.enemies == 0 and not transition
 
         # Shop che bảng máu: lâu chưa đọc được máu thì để shop đóng thêm một lúc cho bot đọc đã.
         hp_waiting = self.own_name is not None and now - self._hp_ok_at >= HP_STALE_S
@@ -305,13 +325,20 @@ class InGameBrain:
         # Nhặt cầu trước các việc khác: linh thú tự chạy trong lúc bot làm việc ở các nhịp sau.
         if self.cfg.pickup_orbs and now - self._last_orb >= self.cfg.orb_interval_s:
             assert self.orbs is not None
-            found = self.orbs.find(image)
+            if st.round != self._orb_round:
+                self._orb_round, self._orb_taps = st.round, {}
+            found = [
+                f for f in self.orbs.find(image)
+                if self._orb_taps.get((f.center[0] // 30, f.center[1] // 30), 0) < MAX_ORB_TAPS
+            ]
             if found:
                 self._last_orb = now
                 # đi tiếp tới quả gần chỗ vừa nhặt nhất, đỡ chạy qua chạy lại
                 lx, ly = self._last_orb_pt or found[0].center
                 target = min((f.center for f in found), key=lambda c: (c[0] - lx) ** 2 + (c[1] - ly) ** 2)
                 self._last_orb_pt = target
+                cell = (target[0] // 30, target[1] // 30)
+                self._orb_taps[cell] = self._orb_taps.get(cell, 0) + 1  # bấm mãi không nhặt được thì bỏ qua
                 executor.tap(*target, f"nhặt quả cầu ({len(found)} quả)")
                 return "pickup_orb"
             self._last_orb_pt = None
@@ -428,6 +455,7 @@ class InGameBrain:
                 self.own_name = self.reader.find_own_name(image)
                 if self.own_name:
                     log.info("Tên mình trong trận: %s", self.own_name)
+                    self._save_name()
         elif not st.shop_open:  # shop mở thì che bảng người chơi
             self._last_hp_read = now
             hp = self.reader.read_hp(image, self.own_name)
@@ -441,6 +469,23 @@ class InGameBrain:
                     self.hp = hp
                 self._hp_raw = hp
         st.hp = self._hp_for_rules(st)
+
+    def _save_name(self) -> None:
+        if self.name_file is None or not self.own_name:
+            return
+        try:
+            self.name_file.parent.mkdir(parents=True, exist_ok=True)
+            self.name_file.write_text(self.own_name, encoding="utf-8")
+        except OSError as exc:
+            log.warning("Không lưu được tên mình: %s", exc)
+
+    def load_name(self) -> None:
+        """Đọc tên mình đã lưu từ trận trước (linh thú hay chạy đi nhặt cầu nên khó học lại)."""
+        if self.name_file is not None and self.name_file.exists():
+            name = self.name_file.read_text(encoding="utf-8").strip()
+            if name:
+                self.own_name = name
+                log.info("Dùng tên mình đã lưu: %s", name)
 
     def _hp_for_rules(self, st: GameState) -> int | None:
         """Máu dùng cho luật kinh tế. Trận thử 3: shop che bảng máu suốt giai đoạn 3–4, bot ôm 60 vàng
@@ -728,7 +773,13 @@ class InGameBrain:
                 log.info("Ghép đồ: mảnh %s không rời bệ, thôi ghép tới vòng sau", key)
                 self._items_blocked_round = st.round
                 self._unknown_target = None
-                self._item_half = None if not second else self._item_half
+                if second:
+                    self._half_fails += 1
+                    if self._half_fails >= HALF_MAX_FAILS:
+                        log.info("Mảnh 2 kéo hỏng %d lần: bỏ món ghép dở này", self._half_fails)
+                        self._item_half, self._half_fails = None, 0
+                else:
+                    self._item_half = None
                 return None
             if key == "?" and self._unknown_target:
                 self.given.setdefault(self._unknown_target, []).append("?")
@@ -737,7 +788,7 @@ class InGameBrain:
                 unit, item, _, _ = self._item_half
                 self.given.setdefault(unit, []).append(item)
                 explain.info("[%s] Ghép %s cho %s", st.round_text, item, unit)
-                self._item_half = None
+                self._item_half, self._half_fails = None, 0
         if self._pending_pair is not None:
             unit, item, hex_, a, b, ca, cb = self._pending_pair
             self._pending_pair = None

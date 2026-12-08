@@ -40,7 +40,7 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
         return None
     champions = load_champions(cfg.game.champions_file)
     reader = GameReader(layout, ocr, champions)
-    from tftbot.utils.config_loader import load_yaml
+    from tftbot.utils.config_loader import load_yaml, resolve_path
 
     planner = None
     if cfg.game.use_comps:
@@ -55,7 +55,7 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
 
     items = load_items(cfg.game.items_file)
     specials = load_yaml(cfg.game.items_file).get("specials") or {}
-    return InGameBrain(
+    brain = InGameBrain(
         layout, reader, cfg.game, champions, items, planner=planner,
         generic_augments=generic,
         item_bench=ItemBenchReader(
@@ -64,7 +64,10 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
             skip_top={k: int(v.get("skip_top", 0)) for k, v in specials.items()},
         ),
         recipes=load_recipes(load_yaml(cfg.game.items_file)),
+        name_file=resolve_path("logs/own_name.txt"),
     )
+    brain.load_name()
+    return brain
 
 
 def run_bot(
