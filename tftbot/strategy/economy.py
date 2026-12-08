@@ -2,24 +2,34 @@
 
 Toàn bộ là hàm thuần trên `GameState` + cấu hình, không đụng màn hình, nên test được bằng dữ liệu giả.
 
-Cách bot tiêu vàng mỗi nhịp:
-1. Đang dưới cấp mục tiêu của vòng hiện tại (`level_plan`) → mua XP.
-2. Đang ở vòng roll (`roll_down`, ví dụ 4-2 roll tới còn 20 vàng) → roll.
-3. Vàng dư quá mức lãi tối đa (`interest_cap`) → dùng phần dư: chưa tới `max_level` thì mua XP,
+Mốc cấp và cách roll lấy từ hồ sơ đang dùng (`economy.profile`, ví dụ fast8, fast9, reroll_5/6/7).
+Thứ tự bot tiêu vàng mỗi nhịp:
+1. Máu thấp (`panic_hp`, mặc định 30) → roll tới còn `panic_keep` (10) để cứu máu.
+2. Đang dưới cấp mục tiêu của vòng (`level_plan`) → mua XP.
+3. Đang trong cửa sổ roll (`roll_down`, ví dụ "4-2": 20 nghĩa là từ 4-2 tới hết giai đoạn 4) và
+   chưa roll xong lần nào → roll tới khi còn 20 vàng. Roll xong (chạm sàn) một lần thì thôi, bộ
+   não ghi lại trong `roll_done` cho tới hết trận. Nếu tới vòng bắt đầu + `roll_force_after`
+   (mặc định 4-5) vẫn chưa đủ cấp thì roll luôn, không chờ lên cấp nữa.
+4. Máu dưới `low_hp` (50) → roll phần vàng trên `low_hp_keep` (30).
+5. Slow roll (hồ sơ reroll) → roll phần vàng trên `slow_roll.keep` (50) trong khoảng vòng đã định.
+6. Vàng dư quá mức lãi tối đa (`interest_cap`) → dùng phần dư: chưa tới `max_level` thì mua XP,
    tới rồi thì roll.
-4. Từ cấp `late_roll_level` trở lên → roll phần vàng trên `late_keep_gold`.
+7. Từ cấp `late_roll_level` trở lên → roll phần vàng trên `late_keep_gold`.
 Ngoài các trường hợp trên, bot giữ vàng theo mốc 10 để ăn lãi; mua tướng cũng không làm tụt mốc lãi
 (trừ tướng muốn mua hoặc tướng để lên sao, được phép tụt một mốc).
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from typing import Literal
 
 from tftbot.utils.config_loader import EconomyConfig
 from tftbot.vision.game_reader import GameState
 
 Spend = Literal["buy_xp", "roll"]
+Round = tuple[int, int]
 
 
 def interest(gold: int) -> int:
@@ -27,59 +37,115 @@ def interest(gold: int) -> int:
     return min(5, max(0, gold) // 10)
 
 
-def parse_round_key(key: str) -> tuple[int, int]:
+def parse_round_key(key: str) -> Round:
     """'4-2' -> (4, 2)."""
     a, b = key.split("-")
     return int(a), int(b)
 
 
-def target_level(rnd: tuple[int, int] | None, cfg: EconomyConfig) -> int | None:
-    """Cấp nên đạt ở vòng hiện tại theo `level_plan` (mốc cuối cùng đã qua)."""
+def target_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
+    """Cấp nên đạt ở vòng hiện tại theo `level_plan` của hồ sơ (mốc cuối cùng đã qua)."""
     if rnd is None:
         return None
-    best: tuple[tuple[int, int], int] | None = None
-    for key, lvl in cfg.level_plan.items():
+    best: tuple[Round, int] | None = None
+    for key, lvl in cfg.plan.level_plan.items():
         r = parse_round_key(key)
         if r <= rnd and (best is None or r > best[0]):
             best = (r, lvl)
     return best[1] if best else None
 
 
-def roll_floor(rnd: tuple[int, int] | None, cfg: EconomyConfig) -> int | None:
-    """Nếu vòng này là vòng roll thì trả về số vàng roll xuống tới; không thì None."""
+@dataclass(frozen=True)
+class RollWindow:
+    """Cửa sổ roll đang mở: bắt đầu từ vòng `key`, roll tới khi còn `floor` vàng."""
+
+    key: str
+    floor: int
+    forced: bool  # đã quá hạn chờ lên cấp: roll luôn
+
+
+def roll_window(rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> RollWindow | None:
+    """Cửa sổ roll chứa vòng `rnd` (từ vòng bắt đầu tới hết giai đoạn đó) mà chưa roll xong."""
     if rnd is None:
         return None
-    key = f"{rnd[0]}-{rnd[1]}"
-    return cfg.roll_down.get(key)
+    plan = cfg.plan
+    for key, floor in sorted(plan.roll_down.items(), key=lambda kv: parse_round_key(kv[0])):
+        start = parse_round_key(key)
+        if key in roll_done or rnd[0] != start[0] or rnd[1] < start[1]:
+            continue
+        return RollWindow(key, floor, rnd[1] >= start[1] + plan.roll_force_after)
+    return None
 
 
-def keep_gold(st: GameState, cfg: EconomyConfig) -> int:
-    """Số vàng muốn giữ lại khi mua tướng thường: mốc lãi hiện tại (tối đa `interest_cap`),
-    hoặc mức roll nếu đang ở vòng roll."""
+def roll_floor(rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> int | None:
+    """Số vàng roll xuống tới nếu đang trong cửa sổ roll chưa xong; không thì None."""
+    win = roll_window(rnd, cfg, roll_done)
+    return win.floor if win else None
+
+
+def slow_roll_keep(rnd: Round | None, cfg: EconomyConfig) -> int | None:
+    """Mức vàng giữ lại khi slow roll nếu vòng này nằm trong khoảng slow roll của hồ sơ."""
+    sr = cfg.plan.slow_roll
+    if sr is None or rnd is None or rnd < parse_round_key(sr.start):
+        return None
+    if sr.end is not None and rnd >= parse_round_key(sr.end):
+        return None
+    return sr.keep
+
+
+def hp_keep(hp: int | None, cfg: EconomyConfig) -> int | None:
+    """Mức vàng giữ lại theo luật máu: máu rất thấp thì `panic_keep`, thấp thì `low_hp_keep`."""
+    if hp is None or hp <= 0:
+        return None
+    if hp <= cfg.panic_hp:
+        return cfg.panic_keep
+    if hp <= cfg.low_hp:
+        return cfg.low_hp_keep
+    return None
+
+
+def keep_gold(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> int:
+    """Số vàng muốn giữ lại khi mua tướng thường: mốc lãi hiện tại (tối đa `interest_cap`), hạ xuống
+    mức sàn nếu đang trong cửa sổ roll chưa xong, hoặc theo luật máu."""
     if not cfg.enabled or st.gold is None:
         return 0
-    floor = roll_floor(st.round, cfg)
-    if floor is not None:
-        return min(floor, st.gold)
-    return min(cfg.interest_cap, (st.gold // 10) * 10)
+    keep = min(cfg.interest_cap, (st.gold // 10) * 10)
+    for low in (roll_floor(st.round, cfg, roll_done), hp_keep(st.hp, cfg)):
+        if low is not None:
+            keep = min(keep, low, st.gold)
+    return keep
 
 
-def decide_spend(st: GameState, cfg: EconomyConfig) -> Spend | None:
-    """Nhịp này nên mua XP, roll, hay giữ vàng."""
+def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> Spend | None:
+    """Nhịp này nên mua XP, roll, hay giữ vàng. `roll_done`: các cửa sổ roll đã roll xong trận này."""
     if not cfg.enabled or st.gold is None:
         return None
+    plan = cfg.plan
     gold = st.gold
     level = st.level
     can_roll = st.shop_open
     max_level = cfg.max_level
 
-    if level is not None and level < max_level:
+    def roll_above(keep: int | None) -> bool:
+        return keep is not None and can_roll and gold - cfg.roll_cost >= keep
+
+    if st.hp is not None and 0 < st.hp <= cfg.panic_hp and roll_above(cfg.panic_keep):
+        return "roll"
+
+    win = roll_window(st.round, cfg, roll_done)
+    forced_roll = win is not None and win.forced and roll_above(win.floor)
+    if level is not None and level < max_level and not forced_roll:
         target = target_level(st.round, cfg)
         if target is not None and level < target and gold - cfg.xp_cost >= cfg.xp_keep_gold:
             return "buy_xp"
 
-    floor = roll_floor(st.round, cfg)
-    if floor is not None and can_roll and gold - cfg.roll_cost >= floor:
+    if win is not None and roll_above(win.floor):
+        return "roll"
+
+    if roll_above(hp_keep(st.hp, cfg)):
+        return "roll"
+
+    if roll_above(slow_roll_keep(st.round, cfg)):
         return "roll"
 
     if gold - cfg.xp_cost >= cfg.interest_cap + cfg.excess_buffer:
@@ -89,11 +155,10 @@ def decide_spend(st: GameState, cfg: EconomyConfig) -> Spend | None:
             return "roll"
 
     if (
-        can_roll
-        and level is not None
-        and level >= cfg.late_roll_level
-        and gold - cfg.roll_cost >= cfg.late_keep_gold
+        level is not None
+        and level >= plan.late_roll_level
         and gold > cfg.late_keep_gold
+        and roll_above(cfg.late_keep_gold)
     ):
         return "roll"
     return None

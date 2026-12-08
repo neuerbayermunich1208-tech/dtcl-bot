@@ -38,9 +38,13 @@ def test_target_level_follows_plan() -> None:
     assert target_level((6, 1), ECO) == 9
 
 
-def test_roll_floor_only_on_roll_rounds() -> None:
+def test_roll_window_covers_rest_of_stage() -> None:
+    assert roll_floor((4, 1), ECO) is None
     assert roll_floor((4, 2), ECO) == 20
-    assert roll_floor((4, 3), ECO) is None
+    assert roll_floor((4, 3), ECO) == 20
+    assert roll_floor((4, 7), ECO) == 20
+    assert roll_floor((5, 1), ECO) is None  # ra khỏi giai đoạn 4: hết cửa sổ
+    assert roll_floor((4, 3), ECO, {"4-2"}) is None  # đã roll xong
 
 
 def test_keep_gold_steps_of_ten_capped() -> None:
@@ -70,8 +74,8 @@ def test_spends_excess_over_interest_cap() -> None:
 
 
 def test_late_game_rolls_above_keep() -> None:
-    assert decide_spend(st(gold=40, level=8, round=(4, 5)), ECO) == "roll"
-    assert decide_spend(st(gold=30, level=8, round=(4, 5)), ECO) is None
+    assert decide_spend(st(gold=40, level=8, round=(4, 5)), ECO, {"4-2"}) == "roll"
+    assert decide_spend(st(gold=30, level=8, round=(4, 5)), ECO, {"4-2"}) is None
     assert decide_spend(st(gold=40, level=7, round=(4, 1)), ECO) is None
 
 
@@ -94,7 +98,7 @@ def test_buys_keep_interest_but_core_units_may_dip_one_step() -> None:
 
 def test_bad_round_key_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
     p = tmp_path / "bot.yaml"
-    p.write_text("game:\n  economy:\n    roll_down: {'4.2': 20}\n", encoding="utf-8")
+    p.write_text("game:\n  economy:\n    profiles:\n      x:\n        roll_down: {'4.2': 20}\n", encoding="utf-8")
     with pytest.raises(ConfigError, match="roll_down"):
         load_bot_config(p)
 
@@ -155,3 +159,105 @@ def test_brain_prefers_buying_units_before_rolling() -> None:
     brain.roster.owned["Zoe"] = 1
     ex = DryRunExecutor()
     assert brain(Screen.PLANNING, BLANK, ex, brain.layout) == "buy:Zoe"
+
+
+def test_rolls_on_4_3_when_4_2_was_spent_leveling() -> None:
+    # 4-2 còn cấp 7: lên cấp trước
+    assert decide_spend(st(gold=62, level=7, round=(4, 2)), ECO) == "buy_xp"
+    # 4-3 đủ cấp 8, chưa roll xong: roll xuống 20 (trước đây bỏ lỡ vì chỉ roll đúng 4-2)
+    assert decide_spend(st(gold=40, level=8, round=(4, 3)), ECO) == "roll"
+    assert keep_gold(st(gold=40, level=8, round=(4, 3)), ECO) == 20
+
+
+def test_roll_window_forces_roll_from_4_5() -> None:
+    assert decide_spend(st(gold=40, level=7, round=(4, 4)), ECO) == "buy_xp"
+    assert decide_spend(st(gold=40, level=7, round=(4, 5)), ECO) == "roll"  # quá hạn: roll luôn
+    assert decide_spend(st(gold=21, level=7, round=(4, 5)), ECO) == "buy_xp"  # hết vàng trên sàn
+
+
+def test_no_roll_down_again_after_done() -> None:
+    assert decide_spend(st(gold=28, level=8, round=(4, 4)), ECO) == "roll"
+    assert decide_spend(st(gold=28, level=8, round=(4, 4)), ECO, {"4-2"}) is None
+    assert keep_gold(st(gold=28, level=8, round=(4, 4)), ECO, {"4-2"}) == 20  # mốc lãi bình thường
+
+
+def test_brain_marks_roll_done_at_floor_and_stops() -> None:
+    brain = brain_with([
+        st(gold=24, level=8, round=(4, 3), board_units=8),
+        st(gold=22, level=8, round=(4, 3), board_units=8),
+        st(gold=20, level=8, round=(4, 3), board_units=8),
+        st(gold=26, level=8, round=(4, 4), board_units=8),
+    ])
+    ex = DryRunExecutor()
+    assert brain(Screen.PLANNING, BLANK, ex, brain.layout) == "roll"
+    assert brain(Screen.PLANNING, BLANK, ex, brain.layout) == "roll"
+    assert brain.roll_done == set()
+    assert brain(Screen.PLANNING, BLANK, ex, brain.layout) == "wait"
+    assert brain.roll_done == {"4-2"}
+    assert brain(Screen.PLANNING, BLANK, ex, brain.layout) == "wait"  # vòng sau không roll xuống lại
+    brain.reset()
+    assert brain.roll_done == set()
+
+
+# ---- hồ sơ kinh tế và luật máu ------------------------------------------------------------
+
+def eco(profile: str) -> EconomyConfig:
+    return EconomyConfig(profile=profile)
+
+
+def test_shipped_profiles_match_code_defaults() -> None:
+    shipped = load_bot_config().game.economy
+    assert shipped.profile == "fast8"
+    assert shipped.profiles == EconomyConfig().profiles
+
+
+def test_unknown_profile_rejected() -> None:
+    with pytest.raises(ValueError, match="hồ sơ"):
+        EconomyConfig(profile="khong_co")
+
+
+def test_fast9_holds_gold_at_8_then_rolls_at_9() -> None:
+    cfg = eco("fast9")
+    assert decide_spend(st(gold=40, level=8, round=(4, 3)), cfg) is None  # không roll ở 4-2..4-7
+    assert decide_spend(st(gold=40, level=8, round=(5, 1)), cfg) == "buy_xp"  # lên 9 ở 5-1
+    assert decide_spend(st(gold=40, level=9, round=(5, 2)), cfg) == "roll"  # rồi mới roll xuống 20
+    assert decide_spend(st(gold=21, level=9, round=(5, 2)), cfg) is None
+
+
+def test_reroll_5_stays_level_5_and_slow_rolls() -> None:
+    cfg = eco("reroll_5")
+    assert decide_spend(st(gold=40, level=5, round=(3, 2)), cfg) is None  # không lên 6
+    assert decide_spend(st(gold=58, level=5, round=(3, 3)), cfg) == "roll"  # roll phần trên 50
+    assert decide_spend(st(gold=51, level=5, round=(3, 3)), cfg) is None
+    assert decide_spend(st(gold=40, level=5, round=(4, 1)), cfg) == "buy_xp"  # hết slow roll: lên cấp
+    assert decide_spend(st(gold=30, level=8, round=(4, 3)), cfg) is None  # không roll xuống 20
+
+
+def test_reroll_6_levels_to_6_at_3_1_then_slow_rolls() -> None:
+    cfg = eco("reroll_6")
+    assert decide_spend(st(gold=40, level=5, round=(3, 1)), cfg) == "buy_xp"
+    assert decide_spend(st(gold=58, level=6, round=(3, 4)), cfg) == "roll"
+    assert decide_spend(st(gold=58, level=7, round=(4, 2)), cfg) == "buy_xp"  # sau 4-1: dư vàng lên cấp
+
+
+def test_reroll_7_slow_rolls_from_3_5() -> None:
+    cfg = eco("reroll_7")
+    assert decide_spend(st(gold=40, level=6, round=(3, 5)), cfg) == "buy_xp"
+    assert decide_spend(st(gold=58, level=7, round=(3, 6)), cfg) == "roll"
+    assert decide_spend(st(gold=58, level=7, round=(3, 4)), cfg) == "buy_xp"  # trước 3-5: dư vàng lên cấp
+
+
+def test_panic_hp_rolls_down_to_10() -> None:
+    assert decide_spend(st(gold=40, level=5, round=(3, 3), hp=25), ECO) == "roll"
+    assert decide_spend(st(gold=11, level=6, round=(3, 3), hp=25), ECO) is None
+    assert decide_spend(st(gold=40, level=6, round=(3, 3), hp=25, shop_open=False), ECO) is None
+    assert keep_gold(st(gold=40, round=(3, 3), hp=25), ECO) == 10
+
+
+def test_low_hp_rolls_down_to_30_instead_of_holding_50() -> None:
+    cfg = eco("reroll_6")
+    assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=45), cfg) == "roll"
+    assert decide_spend(st(gold=31, level=6, round=(3, 4), hp=45), cfg) is None
+    assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=80), cfg) is None
+    assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=None), cfg) is None  # chưa đọc được máu
+    assert keep_gold(st(gold=50, round=(3, 4), hp=45), cfg) == 30

@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from tftbot.core.executor import Executor
-from tftbot.strategy.economy import decide_spend
+from tftbot.strategy.economy import decide_spend, roll_window
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
@@ -87,6 +87,7 @@ class InGameBrain:
     _max_level: int = 0
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
+    roll_done: set[str] = field(default_factory=set)  # cửa sổ roll (vd. "4-2") đã roll xong trận này
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -107,6 +108,7 @@ class InGameBrain:
         self._buy_blocked = False
         self._pending_spend = None
         self._spend_blocked.clear()
+        self.roll_done.clear()
         self._last_round = None
         self.last_state = None
         self._max_level = 0
@@ -179,7 +181,7 @@ class InGameBrain:
             if slot is not None and (act := self._sell(slot, executor)):
                 return act
 
-        buys = plan_buys(st, self.roster, self.cfg, self.champions) if not self._buy_blocked else []
+        buys = plan_buys(st, self.roster, self.cfg, self.champions, self.roll_done) if not self._buy_blocked else []
         if buys:
             return self._buy(buys[0], st, executor)
 
@@ -277,7 +279,7 @@ class InGameBrain:
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""
-        kind = decide_spend(st, self.cfg.economy)
+        kind = decide_spend(st, self.cfg.economy, self.roll_done)
         if kind is None:
             return None
         blocked_round = self._spend_blocked.get(kind, ())
@@ -303,6 +305,12 @@ class InGameBrain:
         if st.gold is not None and st.gold >= gold:
             log.info("Bấm %s mà vàng không giảm: tạm ngừng tới vòng sau", kind)
             self._spend_blocked[kind] = st.round
+            return
+        eco = self.cfg.economy
+        win = roll_window(st.round, eco, self.roll_done)
+        if kind == "roll" and win is not None and st.gold is not None and st.gold - eco.roll_cost < win.floor:
+            self.roll_done.add(win.key)
+            log.info("Đã roll xuống %s vàng (cửa sổ roll %s): xong, không roll xuống nữa trận này", st.gold, win.key)
 
     def _bench_has_room(self, st: GameState) -> bool:
         return st.enemies == 0 and bool(st.bench) and not all(st.bench)

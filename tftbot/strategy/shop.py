@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from tftbot.strategy.economy import keep_gold
@@ -80,7 +81,13 @@ def bench_free(state: GameState) -> int:
     return sum(1 for b in state.bench if not b) if state.bench else 0
 
 
-def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict[str, Champion]) -> list[int]:
+def plan_buys(
+    state: GameState,
+    roster: Roster,
+    cfg: GameConfig,
+    champions: dict[str, Champion],
+    roll_done: Collection[str] = (),
+) -> list[int]:
     """Chọn các ô shop nên mua, theo thứ tự ưu tiên.
 
     - Tướng trong `cfg.wanted` trước, rồi tướng đã có bản (để lên sao), rồi tướng rẻ để lấp
@@ -91,7 +98,7 @@ def plan_buys(state: GameState, roster: Roster, cfg: GameConfig, champions: dict
     """
     if state.gold is None or not state.shop_open:
         return []
-    keep = max(cfg.reserve_gold, keep_gold(state, cfg.economy))
+    keep = max(cfg.reserve_gold, keep_gold(state, cfg.economy, roll_done))
     keep_core = max(cfg.reserve_gold, keep - 10)
     gold = state.gold
     free = bench_free(state)
