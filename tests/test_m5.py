@@ -999,3 +999,17 @@ def test_cli_lists_comps(capsys) -> None:  # type: ignore[no-untyped-def]
     assert main(["comps"]) == 0
     out = capsys.readouterr().out
     assert "ahri_alune" in out and "cập nhật 2026-12-08" in out
+
+
+def test_unknown_item_rejected_by_two_units_is_not_tried_again() -> None:
+    """Trận thử 17: một món '?' bị kéo thử 16 lần lên các tướng, lần nào cũng nằm lại trên bệ."""
+    s = st(round=(4, 2), bench=[False] * 9, board_units=3, level=5, gold=0)
+    b = brain(s, [carry_comp()])
+    b.board_names.update({(3, 3): "Jinx", (0, 1): "Vi", (0, 2): "Zoe"})
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["?", None]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    acts = [b(Screen.PLANNING, BLANK, ex, b.layout) for _ in range(8)]
+    tries = [a for a in acts if a.startswith("item:")]
+    assert len(tries) == 2, acts          # 2 tướng từ chối: thôi, không thử tướng thứ 3, 4...

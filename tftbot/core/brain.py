@@ -191,6 +191,8 @@ class InGameBrain:
     _xp_buys: int = 0
     _full_units: set[str] = field(default_factory=set)  # tướng không nhận thêm món '?' trong vòng này
     _full_round: tuple[int, int] | None = None
+    _unknown_rejects: set[str] = field(default_factory=set)  # tướng đã từ chối món '?' (tới khi bệ đổi)
+    _unknown_bench_sig: tuple = ()                           # bệ đồ lúc bắt đầu đếm lần từ chối
     _aug_rerolled: set[int] = field(default_factory=set)  # thẻ lõi đã quay ở màn chọn lõi hiện tại
     _aug_seen: float = -1e9
     _econ_augments: int = 0  # số lõi cho vàng đã lấy trong trận  # tướng vừa nhận món '?'
@@ -1780,6 +1782,7 @@ class InGameBrain:
             if bench.count(key) >= before and key == "?" and self._unknown_target:
                 # tướng đó có lẽ đã đủ 3 món: vòng này đưa món chưa rõ cho tướng khác
                 log.info("Món chưa rõ không lên %s, thử tướng khác", self._unknown_target)
+                self._unknown_rejects.add(self._unknown_target)
                 self._full_units.add(self._unknown_target)
                 self._full_round = st.round
                 self._unknown_target = None
@@ -1994,6 +1997,13 @@ class InGameBrain:
         if slot is None:
             return None
         units = self.comp.units if self.comp else {}
+        # Món '?' bị 2 tướng khác nhau từ chối thì có lẽ không gắn thẳng lên tướng được (máy nhân bản, búa rèn, ấn
+        # không hợp...): thôi thử tới khi bệ đồ đổi. Trận thử 17: một món ở ô 4 bị kéo thử 16 lần qua 2 vòng.
+        sig = tuple(bench)
+        if sig != self._unknown_bench_sig:
+            self._unknown_bench_sig, self._unknown_rejects = sig, set()
+        if len(self._unknown_rejects) >= 2:
+            return None
         if st.round != self._full_round:
             self._full_units, self._full_round = set(), st.round
         hexes = [h for h in self.board_names if unit_key(self.board_names[h], h) not in self._full_units]
