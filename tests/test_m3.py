@@ -407,6 +407,23 @@ def test_find_own_name_reads_label_above_tactician_bar(layout) -> None:  # type:
     assert reader.find_own_name(np.zeros((720, 1280, 3), np.uint8)) is None
 
 
+def test_level_never_drops_within_a_game(layout) -> None:  # type: ignore[no-untyped-def]
+    # Thấy thật: cấp 7 bị OCR đọc thành 1, bot tưởng cấp thấp nên mua XP tới hết vàng.
+    good = state(level=7, shop_open=False)
+    bad = state(level=1, shop_open=False)
+    brain, _ = make_brain(layout, [good, bad])
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    brain(Screen.PLANNING, blank, DryRunExecutor(), layout)
+    brain(Screen.PLANNING, blank, DryRunExecutor(), layout)
+    assert brain.last_state is not None and brain.last_state.level == 7
+
+
+def test_level_inferred_from_xp_needed() -> None:
+    from tftbot.vision.game_reader import XP_NEED_TO_LEVEL
+
+    assert XP_NEED_TO_LEVEL[60] == 7 and XP_NEED_TO_LEVEL[36] == 6 and XP_NEED_TO_LEVEL[20] == 5
+
+
 class _NoOcr:
     def read(self, image: np.ndarray) -> list[OcrText]:
         return []

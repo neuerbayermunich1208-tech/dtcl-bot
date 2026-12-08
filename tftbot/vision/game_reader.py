@@ -75,6 +75,11 @@ class GameState:
         )
 
 
+# Số XP cần để lên cấp tiếp → cấp hiện tại (đo trên máy thật 2026-12-08: 2/6/10/20/36/60;
+# 68 và 68+ của cấp 8, 9 theo luật mùa hiện tại, chưa thấy tận mắt).
+XP_NEED_TO_LEVEL: dict[int, int] = {2: 2, 6: 3, 10: 4, 20: 5, 36: 6, 60: 7, 68: 8, 84: 9}
+
+
 def _norm_player(name: str) -> str:
     """Chuẩn hóa tên người chơi để so: bỏ dấu tiếng Việt, khoảng trắng, ký hiệu (OCR hay rớt dấu)."""
     text = unicodedata.normalize("NFD", name.lower()).replace("đ", "d")
@@ -203,6 +208,10 @@ class GameReader:
         st.gold = self._value(image, "ocr_regions.gold", lambda t: parse_int(t, 0, 999))
         st.level = self._value(image, "ocr_regions.level", lambda t: parse_int(t, 1, 11))
         st.xp = self._value(image, "ocr_regions.xp", parse_xp)
+        # Số cấp nhỏ, OCR hay đọc nhầm (thấy thật: cấp 7 đọc thành 1). Số XP cần để lên cấp thì
+        # rõ hơn và ứng với đúng một cấp, nên ưu tiên suy cấp từ đó.
+        if st.xp and st.xp[1] in XP_NEED_TO_LEVEL:
+            st.level = XP_NEED_TO_LEVEL[st.xp[1]]
         st.round = self._value(image, "ocr_regions.round", parse_round)
         if with_shop:
             st.shop = self.read_shop(image)

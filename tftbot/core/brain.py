@@ -84,6 +84,7 @@ class InGameBrain:
     own_name: str | None = None  # tên mình trong trận, học từ nhãn trên đầu linh thú
     hp: int | None = None
     _last_hp_read: float = -1e9
+    _max_level: int = 0
     _pending_spend: tuple[str, int] | None = None  # (buy_xp/roll, vàng lúc bấm)
     _spend_blocked: dict[str, tuple[int, int] | None] = field(default_factory=dict)  # loại -> vòng bị chặn
 
@@ -108,6 +109,7 @@ class InGameBrain:
         self._spend_blocked.clear()
         self._last_round = None
         self.last_state = None
+        self._max_level = 0
         self.hp = None  # giữ own_name: cùng tài khoản thì tên không đổi giữa các trận
         log.info("Bộ não: bắt đầu trận mới")
 
@@ -143,6 +145,11 @@ class InGameBrain:
         elif st.bench:
             # Lúc giao tranh game ẩn thanh máu ở hàng chờ: dùng sổ ghi thay cho ảnh.
             st.bench = [n is not None for n in self.roster.bench]
+        # Cấp không bao giờ giảm trong một trận: đọc ra thấp hơn mức đã thấy là đọc nhầm.
+        if st.level is not None:
+            if st.level < self._max_level:
+                st.level = self._max_level
+            self._max_level = st.level
         self._update_hp(st, image, now=self.clock())
         if st.round is not None and st.round != self._board_round:
             self._board_round, self._board_est = st.round, 0
