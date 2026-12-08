@@ -136,8 +136,10 @@ def plan_buys(
     counts = Counter(roster.owned)
     wanted = set(cfg.wanted)
     star3 = set(cfg.three_star)
+    key_units = set(cfg.key_units)
 
     board = [n for n in on_board if n and n != UNKNOWN]
+    slow3: set[str] = set()   # tướng của bài đã 2 sao, mua thêm để gom dần lên 3 sao (không tụt mốc lãi)
 
     def gain(name: str) -> float:
         return traits.gain(board, name) if traits else 0.0
@@ -150,10 +152,23 @@ def plan_buys(
         if name in star3:
             # tướng săn 3 sao: mua mọi bản tới đủ 9, trước cả tướng khác của bài
             return (0, cost - 1) if counts[name] < 9 else None
+        if name in key_units and counts[name] < 3:
+            return (0, cost - 2)  # chủ lực / tướng chính: trước mọi tướng khác
+        if counts[name] >= 9:
+            return None
         if counts[name] >= 3:
-            return None  # đã đủ 3 bản (2 sao) mà không săn 3 sao: bản nữa chỉ chật hàng chờ
+            # Đã có 2 sao. Tướng của bài mà rẻ thì gom tiếp lên 3 sao (3 con 2 sao = 1 con 3 sao) khi hàng chờ rộng
+            # và không phải tụt mốc lãi; tướng khác thì thôi, bản nữa chỉ chật hàng chờ.
+            cheap = cost <= (3 if level >= 7 else 2)
+            if name in wanted and cheap and (free >= 3 or counts[name] % 3 == 2):
+                slow3.add(name)
+                return (1, cost)
+            return None
         if name in wanted:
             return (0, cost)
+        if cfg.buy_pairs and name in board and counts[name] % 3 != 0:
+            # Tướng đang đứng trên bàn: bản thứ 2, thứ 3 là để lên sao (3 con 1 sao = 1 con 2 sao), ở mọi giai đoạn.
+            return (1, cost)
         if cfg.buy_pairs and counts[name] > 0 and (not wanted or stage <= cfg.pairs_any_until_stage):
             return (1, cost)
         if cfg.buy_pairs and counts[name] % 3 == 2:
@@ -179,13 +194,15 @@ def plan_buys(
         completes = counts[name] % 3 == 2
         # bản lên 2 sao không bị mốc lãi chặn (chỉ giữ `reserve_gold`); thiếu quân trên bàn thì tướng lấp cũng
         # được tụt một mốc lãi: mất máu đắt hơn mất 1 vàng lãi
-        floor = cfg.reserve_gold if completes else keep_core if tier < 2 or units < level else keep
+        key = name in key_units and counts[name] < 3
+        floor = (cfg.reserve_gold if completes or key else keep if name in slow3
+                 else keep_core if tier < 2 or units < level else keep)
         if gold - cost < floor:
             continue
         # Luôn chừa 1 ô trống ở hàng chờ: nếu mua cho đầy thì nhịp sau bot lại bán chính tướng
         # vừa mua (ít bản nhất), thành vòng mua-bán mất vàng.
-        if free <= 1 and not completes:
-            continue
+        if free <= 1 and not completes and not (key and free == 1):
+            continue  # (chủ lực thì được lấy ô cuối: nhịp sau bot bán tướng kém cần hơn)
         picks.append(slot)
         gold -= cost
         counts[name] += 1

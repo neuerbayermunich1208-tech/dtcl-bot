@@ -792,3 +792,68 @@ def test_bench_nearly_full_sells_before_picking_orbs(caplog) -> None:  # type: i
     assert act.startswith("sell"), act
     assert "chừa chỗ cho cầu rơi" in caplog.text
     assert not any("nhặt quả cầu" in a[1] for a in ex.actions)   # bán trước, nhặt sau
+
+
+def _jhin_late(bench_names: list[str], shop: list, gold: int = 40) -> InGameBrain:
+    occ = [n is not None for n in bench_names]
+    s = st(gold=gold, level=8, round=(4, 6), board_units=8, shop=shop, bench=occ)
+    s.bench_stars = [1 if o else None for o in occ]
+    b = brain(s, "classical_jhin")
+    b.board_names.update({(i // 7, i % 7): n for i, n in enumerate(
+        ["Thresh", "Galio", "K'Sante", "Nasus", "Lucian", "Vladimir", "Smeech", "Samira"])})
+    for i, n in enumerate(bench_names):
+        b.roster.bench[i] = n
+        if n:
+            b.roster.owned[n] += 1
+    for n in b.board_names.values():
+        b.roster.owned[n] += 1
+    return b
+
+
+def test_carry_bought_even_into_the_last_bench_slot() -> None:
+    """Trận thử 17: Jhin nằm trong shop 14 giây (40 vàng, cấp 8, hàng chờ 8/9) mà bot không mua."""
+    b = _jhin_late(["Renata Glasc", "Katarina", "Lillia", "Renata Glasc", "Katarina", "Lillia", "Nasus", "Galio", None],
+                   ["Jhin", "Leona", None, None, None])
+    assert step(b) == "buy:Jhin"
+
+
+def test_full_bench_sells_a_less_needed_unit_for_the_carry() -> None:
+    b = _jhin_late(["Renata Glasc", "Katarina", "Lillia", "Renata Glasc", "Katarina", "Lillia", "Nasus", "Galio",
+                    "Katarina"], ["Mel", None, None, None, None], gold=45)
+    act = step(b)
+    assert act.startswith("sell") and act.endswith("buy:Mel"), act
+
+
+def test_second_copy_of_carry_is_bought() -> None:
+    """Trận thử 17: Mel ra 6 lần, bot chỉ mua 1 bản dù có 43–47 vàng."""
+    b = _jhin_late(["Mel", None, None, None, None, None, None, None, None], ["Mel", None, None, None, None], gold=45)
+    assert step(b) == "buy:Mel"
+
+
+def test_no_second_roll_before_the_new_shop_is_read() -> None:
+    s = st(gold=40, level=8, round=(4, 2), board_units=8, shop=["Zoe", "Poppy", "Lux", "Ziggs", "Kobuko"])
+    b = brain(s, "classical_jhin")
+    b.own_name, b._hp_ok_at = "Me", 100.0
+    assert step(b) == "roll"
+    b.reader.state = st(gold=38, level=8, round=(4, 2), board_units=8,  # type: ignore[attr-defined]
+                        shop=["Zoe", None, None, "Ziggs", "Kobuko"])      # thẻ mới còn đang lật
+    assert step(b, dt=0.4) == "roll_wait"
+    b.reader.state = st(gold=38, level=8, round=(4, 2), board_units=8,  # type: ignore[attr-defined]
+                        shop=["Jhin", "Annie", "Lux", "Teemo", "Ashe"])
+    assert step(b, dt=0.2) == "buy:Jhin"                                   # đọc rõ: mua chủ lực, không roll qua
+
+
+def test_carry_on_bench_replaces_filler_and_star_count_does_not_push_comp_units_down() -> None:
+    from tftbot.vision.objects import UnitBar
+
+    b = _jhin_late(["Mel", None, None, None, None, None, None, None, None], [None] * 5)
+    s = b.reader.state  # type: ignore[attr-defined]
+    s.shop_open = False
+    b.board_names[(0, 6)] = "Poppy"                    # tướng lấp 2 sao ngoài bài
+    hexes = {h: b.layout.ratio_to_point(b.layout.raw("board.hexes")[h[0]][h[1]]) for h in b.board_names}
+    s.board_bars = [UnitBar((x, y - 40), 2 if h == (0, 6) else 1) for h, (x, y) in hexes.items()]
+    b._bar_hex = lambda c: next(h for h, (x, y) in hexes.items() if (x, y - 40) == c)  # type: ignore[method-assign]
+    b._refresh_active(s)
+    assert b._tier("Mel", 8) == 3
+    act = b._upgrade(s, DryRunExecutor())
+    assert act is not None and act.endswith("0,6"), act  # Mel (chủ lực) lên thay Poppy 2 sao

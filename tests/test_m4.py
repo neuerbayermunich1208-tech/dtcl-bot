@@ -156,7 +156,14 @@ class NoOrbs:
 
 def brain_with(states: list[GameState]) -> InGameBrain:
     layout = load_layout((1280, 720))
-    return InGameBrain(layout, SeqReader(states), GameConfig(look_around=False), CHAMPS, [], orbs=NoOrbs())  # type: ignore[arg-type]
+    t = [0.0]
+
+    def clock() -> float:  # mỗi lần hỏi giờ trôi 0,5 giây: shop giả không đổi sau roll nên phải chờ đủ lâu
+        t[0] += 0.5
+        return t[0]
+
+    return InGameBrain(layout, SeqReader(states), GameConfig(look_around=False), CHAMPS, [], orbs=NoOrbs(),  # type: ignore[arg-type]
+                       clock=clock)
 
 
 def test_brain_buys_xp_with_excess_gold() -> None:

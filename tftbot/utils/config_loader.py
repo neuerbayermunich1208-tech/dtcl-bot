@@ -197,6 +197,7 @@ class GameConfig(_Strict):
     champions_file: str = "data/champions.yaml"
     items_file: str = "data/items.yaml"
     wanted: list[str] = Field(default_factory=list)  # tên tướng luôn ưu tiên mua (cộng với tướng của bài đang theo)
+    key_units: list[str] = Field(default_factory=list)   # chủ lực / tướng chính của bài: gặp là mua (chỉ cần đủ vàng)
     three_star: list[str] = Field(default_factory=list)  # tướng săn 3 sao (lấy từ bài đang theo): mua tới đủ 9 bản
     use_comps: bool = True                # M5: tự chọn đội hình meta trong comps_dir và mua theo bài
     comps_dir: str = "data/comps"

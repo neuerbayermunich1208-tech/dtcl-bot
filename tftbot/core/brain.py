@@ -43,6 +43,8 @@ HP_STALE_S = 20.0    # quá bấy nhiêu giây chưa đọc được máu thì c
 HP_WAIT_S = 6.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
 MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
 MAX_ORB_TAPS = 4      # bấm một quả cầu quá bấy nhiêu lần trong vòng mà vẫn còn thì bỏ qua (trận thử: >20 lần)
+ROLL_MIN_S = 0.3        # sau khi bấm roll ít nhất bấy nhiêu giây mới roll tiếp (thẻ mới còn đang lật)
+ROLL_SETTLE_MAX_S = 1.2  # shop sau roll chưa đọc đủ 5 tên thì chờ tối đa bấy nhiêu giây rồi mới roll tiếp
 SELL_AFTER_BUY_S = 30.0  # tướng mua chưa tới bấy nhiêu giây thì "bán tướng không cần" chưa được bán
 BUY_PAUSE_S = 3.0      # mua hụt thì tạm ngừng mua bấy nhiêu giây (hoặc tới khi vàng/hàng chờ đổi)
 ORB_HOLD_S = 10.0     # mỗi vòng chuẩn bị để shop đóng tối đa bấy nhiêu giây cho việc nhặt cầu
@@ -58,6 +60,8 @@ ORB_NEAR_UNIT_PX = 75  # cầu cách tướng của mình dưới bấy nhiêu p
 ORB_SHIFT_PX = 34
 SHOP_PANEL_BOTTOM = 0.37  # bảng shop (khi mở) che từ mép trên tới bấy nhiêu phần chiều cao màn hình
 LOOK_S = 3.0          # hạ shop nhìn quanh sân bấy nhiêu giây rồi mới mở lại
+ITEM_RETRIES = 2      # gắn đồ hỏng: kiểm tra rồi gắn lại tối đa bấy nhiêu lần mỗi vòng trước khi thôi tới vòng sau
+ITEM_RETRY_S = 1.0    # chờ bấy nhiêu giây (bệ đồ xếp lại) rồi gắn lại
 HALF_MAX_FAILS = 2    # kéo mảnh 2 của món ghép dở hỏng bấy nhiêu lần thì bỏ món đó
 HP_BLIND_ROUNDS = 3
 HP_BLIND_LOSS = {3: 8, 4: 12}  # máu coi như mất mỗi vòng không đọc được, theo giai đoạn (từ 5: 15)
@@ -120,6 +124,9 @@ class InGameBrain:
     _look_at: float = -1e9
     _look_cleared: tuple[int, int] | None = None  # vòng đã thấy sân không còn cầu sau khi hạ shop
     _bought_at: dict[str, float] = field(default_factory=dict)  # tên tướng -> lúc mua gần nhất
+    _rolled_at: float | None = None          # lúc bấm roll gần nhất
+    _shop_before_roll: list = field(default_factory=list)
+    _bought_since_roll: set[int] = field(default_factory=set)  # ô shop đã mua từ lần roll gần nhất
     next_tick_s: float | None = None  # nhịp kế tiếp nên tới sau bấy nhiêu giây (đang nhặt cầu: nhịp nhanh)
     _orb_round: tuple[int, int] | None = None
     _orb_taps: dict[tuple[int, int], int] = field(default_factory=dict)
@@ -171,6 +178,9 @@ class InGameBrain:
     _items_blocked_round: tuple[int, int] | None = None
     _bench_items_logged: int = -1
     _item_fail_hex: dict[tuple[int, int], int] = field(default_factory=dict)  # ô -> số lần kéo đồ vào mà không lên
+    _item_retry_round: tuple[int, int] | None = None
+    _item_retries: int = 0
+    _item_retry_at: float = -1e9
     _pending_pair: tuple | None = None  # (tướng, đồ, ô, mảnh a, mảnh b, số a trước, số b trước)
     _moved: set[str] = field(default_factory=set)  # tướng đã xếp lại vị trí trong vòng này
     _moved_round: tuple[int, int] | None = None
@@ -247,7 +257,9 @@ class InGameBrain:
                     eco = eco.model_copy(update={"profiles": {**eco.profiles, name: comp.plan}, "profile": name})
                 elif comp.profile in eco.profiles and comp.profile != eco.profile:
                     eco = eco.model_copy(update={"profile": comp.profile})
-                self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco, "three_star": comp.star3})
+                key_units = [u.name for u in comp.units.values() if u.core or u.role == "carry"]
+                self.active = self.cfg.model_copy(update={"wanted": wanted, "economy": eco, "three_star": comp.star3,
+                                                          "key_units": key_units})
         return self.active
 
     def _log_stage_board(self, st: GameState, comp: Comp, level: int) -> None:
@@ -281,11 +293,13 @@ class InGameBrain:
                          f" ({', '.join(wrong)})" if wrong else "")
 
     def _tier(self, name: str | None, level: int) -> int:
-        """Độ ưu tiên giữ tướng trên bàn: 2 = tướng đội hình cuối hoặc đội hình của giai đoạn hiện tại,
-        1 = tướng của giai đoạn khác trong bài, 0 = tướng lấp ngoài bài."""
+        """Độ ưu tiên giữ tướng trên bàn: 3 = chủ lực / tướng chính của bài, 2 = tướng đội hình cuối hoặc đội hình của
+        giai đoạn hiện tại, 1 = tướng của giai đoạn khác trong bài, 0 = tướng lấp ngoài bài."""
         comp = self.comp
         if comp is None or not name or name == "?":
             return 0
+        if name in comp.units and (comp.units[name].core or comp.units[name].role == "carry"):
+            return 3
         if name in comp.units or name in comp.board_for(level):
             return 2
         return 1 if name in comp.stage_units else 0
@@ -312,6 +326,7 @@ class InGameBrain:
         self._pending_item = None
         self._items_blocked_round = None
         self._item_fail_hex.clear()
+        self._item_retry_round, self._item_retries, self._item_retry_at = None, 0, -1e9
         self._bench_items_logged = -1
         self._swapped.clear()
         self._swap_sell = None
@@ -324,6 +339,7 @@ class InGameBrain:
         self._orb_hold_round = None
         self._orb_from = None
         self._bought_at.clear()
+        self._rolled_at = None
         self._orb_target = None
         self._orb_sweep_start = None
         self._look_cleared = None
@@ -950,6 +966,7 @@ class InGameBrain:
             executor.tap(*pt, f"mua {name} (ô {slot + 1}, còn {gold} vàng)", quick=k < len(slots) - 1)
             explain.info("[%s] Mua %s: %s", st.round_text, name, self._buy_reason(name, st))
             self._bought_at[name] = self.clock()
+            self._bought_since_roll.add(slot)
             if name in (self.active or self.cfg).three_star and self.roster.owned[name] == 9:
                 explain.info("[%s] Lên 3 sao %s (đủ 9 bản)", st.round_text, name)
             self.roster.bought(name, st.bench)
@@ -1001,10 +1018,34 @@ class InGameBrain:
             used += 1
         return out
 
+    def _unit_value(self, name: str, level: int, extra: int = 0) -> float:
+        """Tướng này đáng giữ tới đâu (càng cao càng đáng): săn 3 sao > đội hình cuối (tướng chính hơn) > đội hình cấp
+        hiện tại > đội hình cấp kế > danh sách muốn mua > còn lại. Sắp lên sao (có 2 bản) cộng thêm. `extra`: số bản
+        sắp mua thêm (tướng trong shop)."""
+        comp = self.comp
+        cfg = self.active or self.cfg
+        n = self.roster.owned[name] + extra
+        if name in cfg.three_star and n <= 9:
+            v = 6.0
+        elif comp is not None and name in comp.units:
+            v = 5.0 if comp.units[name].core or comp.units[name].role == "carry" else 4.0
+        elif comp is not None and name in comp.board_for(level):
+            v = 3.0
+        elif comp is not None and name in comp.board_for(level + 1):
+            v = 2.0
+        elif name in cfg.wanted:
+            v = 1.0
+        else:
+            v = 0.0
+        if n % 3 == 2:
+            v += 1.5  # thêm 1 bản là lên sao
+        return v
+
     def _make_room_and_buy(self, st: GameState, cfg: GameConfig, executor: Executor) -> str | None:
-        """Shop có tướng của bài (đội hình cuối hoặc đội hình cấp hiện tại) mà hàng chờ không còn chỗ: bán ngay một tướng
-        thừa ở hàng chờ rồi mua luôn trong cùng nhịp, không chờ nhịp sau. Chỉ bán tướng 1 sao đã rõ tên, không thuộc bài,
-        không phải cặp sắp lên sao; không có tướng như vậy thì thôi."""
+        """Shop có tướng của bài (đội hình cuối hoặc đội hình cấp hiện tại) mà hàng chờ không còn chỗ: bán ngay tướng
+        kém nhất ở hàng chờ rồi mua luôn trong cùng nhịp. Chỉ bán tướng 1 sao đã rõ tên mà đáng giữ KÉM HƠN tướng định
+        mua (`_unit_value`), kể cả tướng "còn cần" như tướng giữ chỗ hay tướng của cấp kế. Trận thử 17: đang roll cứu
+        máu, hàng chờ 8/9 toàn tướng "còn cần", bot roll ngang qua Mel (chủ lực), Thresh, Galio... mà không mua."""
         comp = self.comp
         if comp is None or not st.shop_open or st.gold is None or not st.bench or self._buy_blocked:
             return None
@@ -1013,30 +1054,33 @@ class InGameBrain:
         free = sum(1 for b in st.bench if not b)
         if free > 1:
             return None
-        target = next((i for i, n in enumerate(st.shop) if n in core and n in self.champions
-                       and self.roster.owned[n] % 3 != 2 and self.champions[n].cost <= st.gold), None)
-        if target is None:
+        cands = [i for i, n in enumerate(st.shop) if n in core and n in self.champions
+                 and self.roster.owned[n] % 3 != 2 and self.champions[n].cost <= st.gold
+                 and (n in cfg.three_star or self.roster.owned[n] < 3)]
+        if not cands:
             return None
+        target = max(cands, key=lambda i: self._unit_value(st.shop[i], level, 1))  # type: ignore[arg-type]
+        want = st.shop[target]
+        assert want is not None
+        want_v = self._unit_value(want, level, 1)
         stars = st.bench_stars or []
-        spare = None
+        spare, spare_v = None, want_v
         for i, name in enumerate(self.roster.bench):
-            if name is None or name == "?" or name in core or i >= len(st.bench) or not st.bench[i]:
+            if name is None or name == "?" or name == want or i >= len(st.bench) or not st.bench[i]:
                 continue
-            if (stars[i] if i < len(stars) else None) != 1 or self.roster.owned[name] % 3 == 2:
+            if (stars[i] if i < len(stars) else None) != 1:
                 continue
-            if name in cfg.wanted and name not in self._holds(st):
-                continue
-            spare = i
-            break
+            v = self._unit_value(name, level)
+            if v < spare_v:
+                spare, spare_v = i, v
         if spare is None:
             return None
-        want = st.shop[target]
         gone = self.roster.bench[spare]
-        if self._sell(spare, executor, f"hàng chờ đầy mà shop có {want} của bài: bán {gone} (không dùng) để mua ngay") is None:
+        if self._sell(spare, executor, f"hàng chờ đầy mà shop có {want} của bài: bán {gone} (kém cần hơn) để mua ngay") is None:
             return None
         st.bench[spare] = False
         if st.gold is not None and gone in self.champions:
-            st.gold += self.champions[gone].cost if (stars[spare] if spare < len(stars) else 1) == 1 else 0
+            st.gold += self.champions[gone].cost
         return "sell+" + self._buy([target], st, executor)
 
     def _note_unbought(self, st: GameState, buys: list[int]) -> None:
@@ -1282,6 +1326,9 @@ class InGameBrain:
             if self._xp_buys >= MAX_XP_PER_ROUND:
                 return None  # trận thử 7: đọc cấp kẹt ở 7 nên bấm XP 15 lần liền
             self._xp_buys += 1
+        if kind == "roll" and not self._roll_settled(st):
+            self.next_tick_s = 0.15  # shop chưa đọc rõ sau lần roll trước: đọc lại ngay, chưa roll
+            return "roll_wait"
         key = "buttons.buy_xp" if kind == "buy_xp" else "buttons.reroll"
         pt = self._pt(key)
         if pt is None:
@@ -1293,7 +1340,23 @@ class InGameBrain:
         assert st.gold is not None
         self._pending_spend = (kind, st.gold, list(st.shop))
         self._forget("shop.", "ocr_regions.")  # vàng, cấp, XP, shop sắp đổi: nhịp sau đọc lại từ đầu
+        if kind == "roll":
+            self._rolled_at, self._shop_before_roll, self._bought_since_roll = self.clock(), list(st.shop), set()
         return kind
+
+    def _roll_settled(self, st: GameState) -> bool:
+        """Shop sau lần roll trước đã đọc rõ chưa, để không roll ngang qua tướng cần (trận thử 17).
+
+        Đọc ngay lúc thẻ mới còn lật thì ô ra trống hoặc vẫn là thẻ cũ: bot tưởng không có gì để mua và roll tiếp.
+        Chỉ roll tiếp khi shop đã đổi so với trước lần roll và mọi ô chưa mua đều đọc ra tên, hoặc đã chờ đủ lâu."""
+        if self._rolled_at is None:
+            return True
+        dt = self.clock() - self._rolled_at
+        if dt < ROLL_MIN_S:
+            return False
+        unread = [i for i, n in enumerate(st.shop) if n is None and i not in self._bought_since_roll]
+        changed = list(st.shop) != self._shop_before_roll
+        return (changed and not unread) or dt >= ROLL_SETTLE_MAX_S
 
     def _check_pending_spend(self, st: GameState) -> None:
         """Bấm mua XP/roll mà vàng không giảm thì tạm ngừng loại đó tới hết vòng (tránh bấm mãi)."""
@@ -1473,6 +1536,8 @@ class InGameBrain:
                 return (4, 0.0, i)
             if name in on_board:
                 return (5, 0.0, i)
+            if self._tier(name, level) >= 3:
+                return (0, -1.0, i)  # chủ lực / tướng chính của bài lên bàn trước tiên
             if name in stage_board:
                 return (0, float(stage_board.index(name)), i)
             if comp is not None and name in comp.units:
@@ -1642,22 +1707,31 @@ class InGameBrain:
             incoming = self.roster.bench[slot]
             inc_star = st.bench_stars[slot] or 1
             targets = []
+            carry_in = tier(incoming) >= 3
             for bar in st.board_bars:
-                if not bar.stars or bar.stars > inc_star:
+                if not bar.stars:
                     continue
                 hex_ = self._bar_hex(bar.center)
                 if hex_ is None or hex_ in self._swapped:
                     continue
                 name = self.board_names.get(hex_)
-                if bar.stars == inc_star:
+                if bar.stars > inc_star:
+                    # Chủ lực / tướng chính của bài được thay cả tướng lấp ngoài bài nhiều sao hơn (tới 2 sao): chủ
+                    # lực nằm hàng chờ thì cả đội không có sát thương (người dùng: damage chính không cho vào sân).
+                    if not (carry_in and bar.stars <= 2 and tier(name) <= 1 and name not in core):
+                        continue
+                elif bar.stars == inc_star:
                     # cùng số sao: chỉ thay bằng tướng có bậc cao hơn trong bài (tướng lấp < tướng giai đoạn khác
                     # < tướng của giai đoạn hiện tại/đội hình cuối)
                     if tier(incoming) <= tier(name):
                         continue
-                elif name in core and tier(incoming) < 2:
-                    continue  # không thay tướng chính của bài bằng tướng ngoài bài
-                if self.given.get(name or "", []) or self.given.get(unit_key(name, hex_), []):
-                    continue  # tướng đang cầm đồ hoàn chỉnh: giữ lại
+                elif tier(name) >= 2 and tier(incoming) < 2:
+                    # không thay tướng của bài bằng tướng ngoài bài / chưa rõ tên chỉ vì nhiều sao hơn (trận thử 17:
+                    # "? 2 sao" đẩy Lucian của bài xuống hàng chờ)
+                    continue
+                if (self.given.get(name or "", []) or self.given.get(unit_key(name, hex_), [])) and not (
+                        carry_in and tier(name) <= 1):
+                    continue  # tướng đang cầm đồ: giữ lại, trừ khi nhường chỗ cho chủ lực (đồ tạm tháo sau)
                 unknown = name is None or name == "?"
                 cost = self.champions[name].cost if name in self.champions else 0
                 # trong các tướng cùng bậc: thay tướng mà bỏ đi thì đội còn kích được nhiều hệ nhất
@@ -1691,6 +1765,8 @@ class InGameBrain:
         cur_round = st.round or self._board_round
         if self.item_bench is None or (cur_round and cur_round == self._items_blocked_round):
             return None
+        if self.clock() < self._item_retry_at:
+            return None  # vừa gắn hỏng: chờ bệ đồ xếp lại rồi đọc lại và gắn lại
         bench = self.item_bench.read(image)
         n_bench = sum(1 for x in bench if x)
         if n_bench != self._bench_items_logged:
@@ -1709,8 +1785,8 @@ class InGameBrain:
                 self._unknown_target = None
                 return None
             if bench.count(key) >= before:
-                log.info("Ghép đồ: mảnh %s không rời bệ, thôi ghép tới vòng sau", key)
-                self._items_blocked_round = cur_round
+                log.info("Ghép đồ: mảnh %s không rời bệ", key)
+                self._item_failed(cur_round, st, f"mảnh {key} không rời bệ")
                 self._unknown_target = None
                 if second:
                     self._half_fails += 1
@@ -1743,11 +1819,11 @@ class InGameBrain:
                 self._item_half = (unit, item, hex_, b if left_a > 0 else a)  # còn thiếu 1 mảnh: kéo nốt
             else:
                 log.info(
-                    "Ghép đồ: mảnh không rời bệ, thôi ghép tới vòng sau (%s cho %s ở ô %s, điểm thả %s; sổ bàn cờ %s)",
+                    "Ghép đồ: mảnh không rời bệ (%s cho %s ở ô %s, điểm thả %s; sổ bàn cờ %s)",
                     item, unit, hex_, self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]]),
                     dict(self.board_names),
                 )
-                self._items_blocked_round = cur_round
+                self._item_failed(cur_round, st, f"{item} cho {unit}: hai mảnh vẫn nằm trên bệ")
                 # Trận thử 9: ghép Red Buff cho Viego hỏng hơn 10 lần, có lẽ sổ ghi sai ô của Viego.
                 # Kéo hỏng 2 lần vào cùng một ô thì bỏ ô đó khỏi sổ bàn cờ (không ghép đồ vào đó nữa).
                 self._item_fail_hex[hex_] = self._item_fail_hex.get(hex_, 0) + 1
@@ -1799,6 +1875,22 @@ class InGameBrain:
             executor.drag(*self.item_bench.slots()[slot], *dst, f"ghép đồ: {bench[slot]} cho {unit} ({item})")
         self._pending_pair = (unit, item, hex_, a, b, bench.count(a), bench.count(b))
         return f"item:{hi}+{lo}->{hex_[0]},{hex_[1]}"
+
+    def _item_failed(self, cur_round: tuple[int, int] | None, st: GameState, what: str) -> None:
+        """Gắn đồ hỏng (mảnh vẫn nằm trên bệ): chờ một chút rồi đọc lại bệ và gắn lại, tối đa ITEM_RETRIES lần mỗi
+        vòng; quá số đó mới thôi tới vòng sau. Trước đây hỏng một lần là bỏ cả vòng (người dùng: gắn đồ thất bại
+        mà không kiểm tra và gắn lại)."""
+        if self._item_retry_round != cur_round:
+            self._item_retry_round, self._item_retries = cur_round, 0
+        self._item_retries += 1
+        if self._item_retries <= ITEM_RETRIES:
+            self._item_retry_at = self.clock() + ITEM_RETRY_S
+            explain.info("[%s] Gắn đồ hỏng (%s): kiểm tra lại bệ đồ và gắn lại (lần %d/%d)", st.round_text, what,
+                         self._item_retries, ITEM_RETRIES)
+        else:
+            self._items_blocked_round = cur_round
+            explain.info("[%s] Gắn đồ hỏng (%s) %d lần trong vòng: thôi tới vòng sau", st.round_text, what,
+                         self._item_retries)
 
     def _reclaim_items(self, st: GameState, image: np.ndarray, executor: Executor) -> str | None:
         """Tháo đồ tạm: chủ lực của bài đã lên sân mà đồ đang nằm trên tướng giữ tạm ngoài bài, thì dùng

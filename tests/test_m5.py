@@ -286,10 +286,17 @@ def test_brain_stops_items_when_drag_fails() -> None:
     b.recipes = RECIPES
     b.item_bench = FakeBench([["bf_sword", "sparring_gloves"]])  # type: ignore[assignment]
     b._refresh_active(s)
+    t = [0.0]
+    b.clock = lambda: t[0]
     ex = DryRunExecutor()
     assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"
-    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("item")
-    assert b._items_blocked_round == (3, 2)
+    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("item")   # hỏng: chờ bệ đồ xếp lại
+    assert b._items_blocked_round is None and b._item_retries == 1
+    t[0] += 1.5
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"       # kiểm tra lại rồi gắn lại
+    b(Screen.PLANNING, BLANK, ex, b.layout)
+    # hỏng 2 lần vào cùng một ô: sổ ghi sai ô của Jinx, bỏ ô đó (không kéo mãi vào ô trống)
+    assert (3, 3) not in b.board_names and b._item_retries == 2
 
 
 def test_carousel_prefers_components_of_comp() -> None:
@@ -656,9 +663,11 @@ def test_half_item_dropped_after_two_failures() -> None:
     b.item_bench = FakeBench([["bf_sword", None]])  # type: ignore[assignment]
     b._refresh_active(s)
     b._item_half = ("Jinx", "Infinity Edge", (3, 3), "bf_sword")
+    t = [0.0]
+    b.clock = lambda: t[0]
     ex = DryRunExecutor()
-    for rnd in ((3, 2), (3, 3)):
-        b.reader.state = st(round=rnd, bench=[False] * 9, board_units=5, level=5)  # type: ignore[attr-defined]
+    for _ in range(2):
+        t[0] += 1.5
         assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:0->3,3"
         b(Screen.PLANNING, BLANK, ex, b.layout)  # mảnh không rời bệ
     assert b._item_half is None
@@ -795,10 +804,16 @@ def test_item_blocked_even_when_round_unreadable_and_bad_hex_dropped() -> None:
     b.recipes = RECIPES
     b.item_bench = FakeBench([["bf_sword", "sparring_gloves"]])  # type: ignore[assignment]
     b._refresh_active(s)
+    t = [0.0]
+    b.clock = lambda: t[0]
     ex = DryRunExecutor()
+    b._items_blocked_round = None
+    b._item_retries, b._item_retry_round = 2, (3, 2)   # đã gắn lại đủ số lần trong vòng 3-2
     assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"
     b(Screen.PLANNING, BLANK, ex, b.layout)  # mảnh không rời bệ: chặn vòng 3-2
+    assert b._items_blocked_round == (3, 2)
     b.reader.state = st(round=None, bench=[False] * 9, board_units=5, level=5)  # type: ignore[attr-defined]
+    t[0] += 2
     assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("item")  # vòng đọc ra '?': vẫn chặn
     b.reader.state = st(round=(3, 3), bench=[False] * 9, board_units=5, level=5)  # type: ignore[attr-defined]
     assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"
@@ -921,8 +936,8 @@ def test_comp_unit_does_not_replace_comp_unit_or_item_holder() -> None:
     b.roster.owned["Vi"] = 2
     assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("swap")
     s, b = _full_board_with_filler()
-    b.given["Zoe"] = ["Bramble Vest"]  # tướng lấp đang cầm đồ: giữ
-    assert not b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("swap")
+    b.given["Zoe"] = ["Bramble Vest"]  # tướng lấp cầm đồ tạm vẫn phải nhường chỗ cho chủ lực Jinx
+    assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout).startswith("swap")
 
 
 def test_failed_two_star_swap_is_not_sold() -> None:
