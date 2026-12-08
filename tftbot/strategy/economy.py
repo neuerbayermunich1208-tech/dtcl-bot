@@ -86,13 +86,15 @@ def roll_window(
     """Cửa sổ roll chứa vòng `rnd` (từ vòng bắt đầu tới hết giai đoạn đó) mà chưa roll xong.
 
     Người chơi giỏi roll ở 4-2, nhưng roll sớm một vòng (4-1) khi đang gặp khó: máu <= `low_hp`.
+    Chỉ dời sớm các cửa sổ từ giai đoạn 4 trở đi (mốc roll ở cấp 8/9), không dời cửa sổ của giai đoạn 2–3.
+    Ở 4-1 hồ sơ fast8 vẫn lên cấp 7 trước (mốc 4-1), rồi roll ở cấp 7 tới sàn.
     """
     if rnd is None:
         return None
     plan = cfg.plan
     for key, floor in sorted(plan.roll_down.items(), key=lambda kv: parse_round_key(kv[0])):
         start = parse_round_key(key)
-        if hp is not None and 0 < hp <= cfg.low_hp and start[1] > 1:
+        if hp is not None and 0 < hp <= cfg.low_hp and start[0] >= 4 and start[1] > 1:
             start = (start[0], start[1] - 1)
         if key in roll_done or rnd[0] != start[0] or rnd[1] < start[1]:
             continue

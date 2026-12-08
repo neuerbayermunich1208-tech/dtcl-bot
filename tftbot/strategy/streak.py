@@ -5,7 +5,7 @@ chuỗi; đang chuỗi thua thì giữ vàng, không roll phí trước cửa s�
 
 Bot không đọc được ô kết quả từng vòng, nên suy ra từ máu: máu đọc được ở vòng sau thấp hơn vòng
 trước thì vòng trước là thua, bằng thì thắng. Chỉ tính vòng đánh người (giai đoạn 2 trở đi, trừ vòng
-đi chợ x-4 và vòng quái x-7); thiếu số máu của vòng nào thì không đổi chuỗi.
+đi chợ x-4 và vòng quái x-7); thiếu số máu của vòng liền trước thì đếm chuỗi lại từ 0.
 """
 
 from __future__ import annotations
@@ -41,7 +41,11 @@ class StreakTracker:
             return None
         self.hp_at[rnd] = hp
         prev = next((r for r in self.hp_at if next_round(r) == rnd), None)
-        if prev is None or not is_pvp(prev):
+        if prev is None:
+            # Thiếu số máu vòng liền trước: các vòng bị sót có thể đã đảo chuỗi, nên bắt đầu đếm lại.
+            self.streak = 0
+            return None
+        if not is_pvp(prev):
             return None
         result = "loss" if hp < self.hp_at[prev] else "win"
         if result == "win":

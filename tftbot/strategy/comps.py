@@ -247,6 +247,8 @@ def pick_augment(
     for i, t in enumerate(titles):
         if not t:
             continue
+        if is_econ(t) and econ_taken >= MAX_ECON_AUGMENTS:
+            continue  # đã đủ lõi cho vàng, kể cả lõi vàng có trong danh sách chung hay của bài
         if comp and t in comp.augments:
             key = (0, comp.augments.index(t))
             why = f"lõi hợp bài {comp.name}"

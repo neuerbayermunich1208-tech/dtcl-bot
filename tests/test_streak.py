@@ -36,9 +36,10 @@ def test_streak_from_hp() -> None:
     assert t.observe((2, 5), 100) is None  # vòng đi chợ 2-4 không tính
     assert t.observe((2, 6), 95) == "loss"
     assert t.streak == -1
-    assert t.observe((3, 1), 90) is None  # thiếu số máu của 2-7: không đổi chuỗi
+    assert t.observe((3, 1), 90) is None  # thiếu số máu của 2-7: đếm lại từ 0
+    assert t.streak == 0
     assert t.observe((3, 2), 82) == "loss"
-    assert t.streak == -2
+    assert t.streak == -1
     t.reset()
     assert t.streak == 0 and not t.hp_at
 
@@ -90,6 +91,45 @@ def test_brain_records_streak_and_needs_three_reads_for_big_drop() -> None:
     assert b.hp == 100  # tụt 40 máu: hai lần đọc chưa đủ
     tick((2, 5), 60)
     assert b.hp == 60
-    assert b.streak.streak == 1  # không có số máu 2-4 nên 2-5 chưa so được
+    assert b.streak.streak == 0  # không có số máu 2-4: đếm chuỗi lại
     tick((2, 6), 52, Screen.COMBAT), tick((2, 6), 52, Screen.COMBAT)
     assert b.hp == 52 and (2, 6) not in b.streak.hp_at  # lúc giao tranh không ghi chuỗi
+
+
+def test_low_hp_window_shift_only_from_stage_four() -> None:
+    from tftbot.strategy.economy import roll_window
+
+    assert roll_window((4, 1), ECO, hp=40) is not None
+    assert roll_window((4, 1), ECO, hp=80) is None
+    p = ECO.profiles["fast8"].model_copy(update={"roll_down": {"3-5": 20}})
+    custom = ECO.model_copy(update={"profiles": {**ECO.profiles, "fast8": p}})
+    assert roll_window((3, 4), custom, hp=40) is None  # cửa sổ giai đoạn 3 không dời sớm
+
+
+def test_low_hp_at_4_1_levels_to_7_then_rolls() -> None:
+    s = st(round=(4, 1), level=6, gold=50, hp=40)
+    assert decide_spend_why(s, ECO)[0] == "buy_xp"  # type: ignore[index]
+    kind, why = decide_spend_why(st(round=(4, 1), level=7, gold=46, hp=40), ECO)  # type: ignore[misc]
+    assert kind == "roll" and "4-2" in why
+
+
+def test_econ_augment_cap_applies_to_listed_augments() -> None:
+    from tftbot.strategy.comps import pick_augment
+
+    titles = ["Silver Destiny+", "Unknown A", "Unknown B"]
+    assert pick_augment(titles, None, ["Silver Destiny+"], econ_taken=0)[0] == 0
+    assert pick_augment(titles, None, ["Silver Destiny+"], econ_taken=2)[0] == 1  # không có lõi nào: thẻ giữa
+
+
+def test_roster_needs_two_empty_reads_to_forget_name() -> None:
+    from tftbot.strategy.shop import Roster
+
+    r = Roster()
+    r.bench[0] = "Ahri"
+    r.sync([False] + [False] * 8)
+    assert r.bench[0] == "Ahri"  # đọc hụt một lần: giữ tên
+    r.sync([True] + [False] * 8)
+    r.sync([False] + [False] * 8)
+    assert r.bench[0] == "Ahri"  # đếm lại từ đầu sau khi thấy lại
+    r.sync([False] + [False] * 8)
+    assert r.bench[0] is None

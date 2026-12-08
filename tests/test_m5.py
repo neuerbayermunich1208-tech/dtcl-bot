@@ -692,3 +692,40 @@ def test_not_only_economy_augments() -> None:
     generic = ["Heroic Grab Bag"] + [f"g{i}" for i in range(12)]
     assert pick_augment(["g11", "Gain 28 Gold", "g10"], None, generic)[0] == 1
     assert pick_augment(["g11", "Gain 28 Gold", "g10"], None, generic, econ_taken=2)[0] == 2
+
+
+# ---- trận thử 9: ghép đồ hỏng mãi, sổ bàn cờ giữ ô cũ ------------------------------------------
+
+def test_item_blocked_even_when_round_unreadable_and_bad_hex_dropped() -> None:
+    s = st(round=(3, 2), bench=[False] * 9, board_units=5, level=5)
+    b = brain(s, [carry_comp()])
+    b.board_names[(3, 3)] = "Jinx"
+    b.recipes = RECIPES
+    b.item_bench = FakeBench([["bf_sword", "sparring_gloves"]])  # type: ignore[assignment]
+    b._refresh_active(s)
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"
+    b(Screen.PLANNING, BLANK, ex, b.layout)  # mảnh không rời bệ: chặn vòng 3-2
+    b.reader.state = st(round=None, bench=[False] * 9, board_units=5, level=5)  # type: ignore[attr-defined]
+    assert not b(Screen.PLANNING, BLANK, ex, b.layout).startswith("item")  # vòng đọc ra '?': vẫn chặn
+    b.reader.state = st(round=(3, 3), bench=[False] * 9, board_units=5, level=5)  # type: ignore[attr-defined]
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "item:1+0->3,3"
+    b(Screen.PLANNING, BLANK, ex, b.layout)  # hỏng lần 2 vào cùng ô
+    assert (3, 3) not in b.board_names
+
+
+def test_stale_board_names_dropped_so_bot_places_more() -> None:
+    from tftbot.vision.objects import UnitBar
+
+    b = brain(st(), [])
+    hexes = b.layout.raw("board.hexes")
+    bars = []
+    for h in [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4)]:
+        x, y = b.layout.ratio_to_point(hexes[h[0]][h[1]])
+        bars.append(UnitBar((x, y - 40), 1))
+    for h in [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (3, 6)]:
+        b.board_names[h] = "Zoe"
+    s = st(round=(3, 6), level=6, board_units=5, board_bars=bars, bench=[True] * 9, gold=0)
+    for _ in range(3):
+        b._reconcile_board(s)
+    assert (3, 6) not in b.board_names and len(b.board_names) == 5

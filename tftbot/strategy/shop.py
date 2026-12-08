@@ -28,22 +28,39 @@ class Roster:
     owned: Counter = field(default_factory=Counter)
     bench: list[str | None] = field(default_factory=list)
 
+    empty_hits: list[int] = field(default_factory=list)  # số lần liền thấy ô trống mà sổ còn tên
+
+    EMPTY_READS = 2  # ô phải trông trống bấy nhiêu lần liền mới xóa tên
+
     def __post_init__(self) -> None:
         if not self.bench:
             self.bench = [None] * self.bench_size
+        self.empty_hits = [0] * self.bench_size
 
     def reset(self) -> None:
         """Xóa sổ khi sang trận mới."""
         self.owned.clear()
         self.bench = [None] * self.bench_size
+        self.empty_hits = [0] * self.bench_size
 
     def sync(self, occupied: list[bool]) -> None:
-        """Khớp sổ với hàng chờ nhìn thấy: ô trống thì xóa tên, ô có tướng lạ thì ghi '?'."""
+        """Khớp sổ với hàng chờ nhìn thấy: ô trống thì xóa tên, ô có tướng lạ thì ghi '?'.
+
+        Trận thử 9: thanh máu hàng chờ hay đọc hụt một ô (9/9 -> 8/9 -> 9/9); xóa tên ngay thì tên mất dần
+        và tướng thành '?' rồi bị bán. Nên ô phải trông trống `EMPTY_READS` lần liền mới xóa tên (ô bot tự
+        bán hay kéo lên bàn thì đã xóa sẵn)."""
         for i, occ in enumerate(occupied[: self.bench_size]):
             if not occ:
-                self.bench[i] = None
-            elif self.bench[i] is None:
-                self.bench[i] = UNKNOWN
+                if self.bench[i] is None:
+                    continue
+                self.empty_hits[i] += 1
+                if self.empty_hits[i] >= self.EMPTY_READS:
+                    self.bench[i] = None
+                    self.empty_hits[i] = 0
+            else:
+                self.empty_hits[i] = 0
+                if self.bench[i] is None:
+                    self.bench[i] = UNKNOWN
 
     def bought(self, name: str, occupied: list[bool]) -> None:
         """Ghi một lần mua (`occupied` là hàng chờ nhìn thấy trước khi mua).

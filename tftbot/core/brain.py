@@ -125,6 +125,8 @@ class InGameBrain:
     _item_half: tuple[str, str, tuple[int, int], str] | None = None  # (tướng, đồ, ô, mảnh còn thiếu)
     _pending_item: tuple[str, int, bool] | None = None  # (mảnh vừa kéo, số mảnh đó lúc kéo, là mảnh thứ 2)
     _items_blocked_round: tuple[int, int] | None = None
+    _item_fail_hex: dict[tuple[int, int], int] = field(default_factory=dict)  # ô -> số lần kéo đồ vào mà không lên
+    _missing_hits: dict[tuple[int, int], int] = field(default_factory=dict)  # ô trong sổ bàn cờ mà không thấy thanh máu
     _pending_pair: tuple | None = None  # (tướng, đồ, ô, mảnh a, mảnh b, số a trước, số b trước)
     _moved: set[str] = field(default_factory=set)  # tướng đã xếp lại vị trí trong vòng này
     _moved_round: tuple[int, int] | None = None
@@ -203,6 +205,8 @@ class InGameBrain:
         self._pending_pair = None
         self._pending_item = None
         self._items_blocked_round = None
+        self._item_fail_hex.clear()
+        self._missing_hits.clear()
         self._swapped.clear()
         self._econ_augments = 0
         self._active_key = None
@@ -310,13 +314,16 @@ class InGameBrain:
             if st.level < self._max_level:
                 st.level = self._max_level
             self._max_level = st.level
-        self._update_hp(st, image, now=self.clock(), planning=screen is Screen.PLANNING)
+        # Máu đầu vòng (để suy chuỗi) chỉ lấy lúc chắc chắn chưa giao tranh: không có quân địch, không chuyển cảnh.
+        self._update_hp(st, image, now=self.clock(), planning=screen is Screen.PLANNING and st.enemies == 0 and not transition)
         if st.round is not None and st.round != self._board_round:
             self._board_round, self._board_est = st.round, 0
         if st.enemies == 0 and not transition:
             self._board_est = max(self._board_est, st.board_units)
         cfg = self._refresh_active(st)
         self._prune_board_names()
+        if screen is Screen.PLANNING and st.enemies == 0 and not transition:
+            self._reconcile_board(st)
         self._check_pending_buy(st)
         if not transition:
             self._check_pending_place(st)
@@ -654,6 +661,28 @@ class InGameBrain:
                 del self.board_names[h]
                 self._blocked_hexes.discard(h)
 
+    def _reconcile_board(self, st: GameState) -> None:
+        """Sổ bàn cờ ghi nhiều tướng hơn số thanh máu thấy trên bàn: ô nào trong sổ mà 3 lần liền không có
+        thanh máu nào phía trên thì bỏ khỏi sổ. Trận thử 9: cấp 6, bàn 5 tướng, hàng chờ đầy, 64 vàng mà
+        bot không đưa thêm tướng lên vì sổ còn giữ ô cũ nên tưởng bàn đã đủ."""
+        if not st.board_bars or len(self.board_names) <= st.board_units:
+            self._missing_hits.clear()
+            return
+        try:
+            seen = {h for b in st.board_bars if (h := self._bar_hex(b.center)) is not None}
+        except KeyError:
+            return
+        for hex_ in list(self.board_names):
+            if hex_ in seen:
+                self._missing_hits.pop(hex_, None)
+                continue
+            self._missing_hits[hex_] = self._missing_hits.get(hex_, 0) + 1
+            if self._missing_hits[hex_] >= 3:
+                name = self.board_names.pop(hex_)
+                self._blocked_hexes.discard(hex_)
+                self._missing_hits.pop(hex_, None)
+                log.info("Sổ bàn cờ: ô %s (%s) không thấy tướng, bỏ khỏi sổ", hex_, name)
+
     def _pick_place(self, st: GameState) -> tuple[int, tuple[int, int]] | None:
         """(ô hàng chờ, ô bàn cờ): ưu tiên tướng thuộc bài, đặt đúng vị trí `pos` của bài nếu ô còn trống."""
         occupied = [i for i, occ in enumerate(st.bench) if occ]
@@ -780,7 +809,9 @@ class InGameBrain:
 
     def _items(self, st: GameState, image: np.ndarray, executor: Executor) -> str | None:
         """Ghép đồ cho tướng của bài: kéo lần lượt 2 mảnh lên cùng một tướng, kiểm tra mảnh đã rời bệ."""
-        if self.item_bench is None or (st.round and st.round == self._items_blocked_round):
+        # Vòng đọc ra '?' (st.round None) thì dùng vòng cuối đọc được, để vẫn chặn được trong vòng đó.
+        cur_round = st.round or self._board_round
+        if self.item_bench is None or (cur_round and cur_round == self._items_blocked_round):
             return None
         bench = self.item_bench.read(image)
         if not bench:
@@ -797,7 +828,7 @@ class InGameBrain:
                 return None
             if bench.count(key) >= before:
                 log.info("Ghép đồ: mảnh %s không rời bệ, thôi ghép tới vòng sau", key)
-                self._items_blocked_round = st.round
+                self._items_blocked_round = cur_round
                 self._unknown_target = None
                 if second:
                     self._half_fails += 1
@@ -830,7 +861,14 @@ class InGameBrain:
                 self._item_half = (unit, item, hex_, b if left_a > 0 else a)  # còn thiếu 1 mảnh: kéo nốt
             else:
                 log.info("Ghép đồ: mảnh không rời bệ, thôi ghép tới vòng sau")
-                self._items_blocked_round = st.round
+                self._items_blocked_round = cur_round
+                # Trận thử 9: ghép Red Buff cho Viego hỏng hơn 10 lần, có lẽ sổ ghi sai ô của Viego.
+                # Kéo hỏng 2 lần vào cùng một ô thì bỏ ô đó khỏi sổ bàn cờ (không ghép đồ vào đó nữa).
+                self._item_fail_hex[hex_] = self._item_fail_hex.get(hex_, 0) + 1
+                if self._item_fail_hex[hex_] >= 2 and hex_ in self.board_names:
+                    log.info("Ghép đồ vào ô %s hỏng %d lần: bỏ ô này khỏi sổ bàn cờ", hex_, self._item_fail_hex[hex_])
+                    del self.board_names[hex_]
+                    self._item_fail_hex.pop(hex_, None)
                 return None
         if self._item_half is not None:
             unit, item, hex_, need = self._item_half
