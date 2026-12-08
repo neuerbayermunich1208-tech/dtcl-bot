@@ -23,6 +23,7 @@ from tftbot.strategy.comps import Comp, CompPlanner, is_econ, augment_decision
 from tftbot.strategy.economy import decide_spend_why, roll_window
 from tftbot.strategy.items import plan_fallback, plan_item, unit_key
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
+from tftbot.strategy.streak import StreakTracker
 from tftbot.utils.config_loader import GameConfig, load_yaml
 from tftbot.vision.game_reader import Champion, GameReader, GameState
 from tftbot.vision.item_bench import ItemBenchReader
@@ -40,7 +41,9 @@ HP_WAIT_S = 5.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop
 MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
 MAX_ORB_TAPS = 4      # bấm một quả cầu quá bấy nhiêu lần trong vòng mà vẫn còn thì bỏ qua (trận thử: >20 lần)
 HALF_MAX_FAILS = 2    # kéo mảnh 2 của món ghép dở hỏng bấy nhiêu lần thì bỏ món đó
-HP_BLIND_ROUNDS = 3  # từ giai đoạn 3, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
+HP_BLIND_ROUNDS = 3
+HP_BIG_DROP = 25      # máu tụt hơn bấy nhiêu so với số đang tin thì phải đọc ra giống nhau 3 lần mới nhận
+  # từ giai đoạn 3, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
 
 PLACE_ORDER: list[tuple[int, int]] = [
     (r, c) for r in (1, 2, 0, 3) for c in (3, 2, 4, 1, 5, 0, 6)
@@ -101,6 +104,8 @@ class InGameBrain:
     hp: int | None = None
     _last_hp_read: float = -1e9
     _hp_raw: int | None = None  # lần đọc máu gần nhất, chưa xác nhận
+    _hp_raw_n: int = 0          # số lần liền đọc ra đúng _hp_raw
+    streak: StreakTracker = field(default_factory=StreakTracker)  # chuỗi thắng/thua suy từ máu
     _hp_ok_at: float = -1e9     # lúc gần nhất đọc được số máu (bảng không bị che)
     _hp_round: tuple[int, int] | None = None  # vòng gần nhất đọc được máu
     _hp_wait: tuple[int, int] | None = None   # vòng đã chờ shop đóng để đọc máu
@@ -206,6 +211,8 @@ class InGameBrain:
         self.last_state = None
         self._max_level = 0
         self._hp_raw = None
+        self._hp_raw_n = 0
+        self.streak.reset()
         self._hp_ok_at = -1e9
         self._hp_round = None
         self.hp = None  # giữ own_name: cùng tài khoản thì tên không đổi giữa các trận
@@ -223,7 +230,9 @@ class InGameBrain:
             return "wait"
         if screen is Screen.CAROUSEL:
             # Ở vòng đi chợ bảng người chơi luôn hiện (không có shop che): tranh thủ đọc máu.
-            self._update_hp(GameState(round=self._last_round, shop_open=False, enemies=1), image, self.clock())
+            self._update_hp(
+                GameState(round=self._last_round, shop_open=False, enemies=1), image, self.clock(), planning=True
+            )
             return self._carousel(image, executor) if self.cfg.carousel else "wait"
         if screen in (Screen.PLANNING, Screen.COMBAT):
             return self._board_phase(screen, image, executor)
@@ -301,7 +310,7 @@ class InGameBrain:
             if st.level < self._max_level:
                 st.level = self._max_level
             self._max_level = st.level
-        self._update_hp(st, image, now=self.clock())
+        self._update_hp(st, image, now=self.clock(), planning=screen is Screen.PLANNING)
         if st.round is not None and st.round != self._board_round:
             self._board_round, self._board_est = st.round, 0
         if st.enemies == 0 and not transition:
@@ -449,8 +458,10 @@ class InGameBrain:
             self._buy_blocked = True
             self._buy_blocked_round = st.round
 
-    def _update_hp(self, st: GameState, image: np.ndarray, now: float) -> None:
-        """Đọc máu của mình, thưa thôi (mỗi lần OCR cả bảng mất ~1 giây). Shop mở thì bảng bị che."""
+    def _update_hp(self, st: GameState, image: np.ndarray, now: float, planning: bool = False) -> None:
+        """Đọc máu của mình, thưa thôi (mỗi lần OCR cả bảng mất ~1 giây). Shop mở thì bảng bị che.
+
+        `planning`: đang vòng chuẩn bị (chưa giao tranh), số máu là máu đầu vòng, dùng để suy chuỗi."""
         stale = now - self._hp_ok_at >= HP_STALE_S
         if now - self._last_hp_read < HP_INTERVAL_S and not (stale and not st.shop_open):
             st.hp = self._hp_for_rules(st)
@@ -472,10 +483,16 @@ class InGameBrain:
             # cùng một số.
             if hp is not None:
                 self._hp_ok_at, self._hp_round = now, st.round
-                if hp == self._hp_raw and hp != self.hp:
+                self._hp_raw_n = self._hp_raw_n + 1 if hp == self._hp_raw else 1
+                self._hp_raw = hp
+                # Trận thử 9: đọc nhầm máu 32 thành 6. Tụt mạnh bất thường thì cần đọc ra 3 lần như nhau.
+                need = 3 if self.hp is not None and self.hp - hp > HP_BIG_DROP else 2
+                if self._hp_raw_n >= need and hp != self.hp:
                     log.info("Máu: %s", hp)
                     self.hp = hp
-                self._hp_raw = hp
+                if planning and self._hp_raw_n >= need and self.hp == hp:
+                    if (res := self.streak.observe(st.round, hp)) is not None:
+                        explain.info("[%s] Vòng trước %s: %s", st.round_text, "thắng" if res == "win" else "thua", self.streak.text)
         st.hp = self._hp_for_rules(st)
 
     def _save_name(self) -> None:
@@ -509,7 +526,7 @@ class InGameBrain:
     def _spend(self, st: GameState, executor: Executor) -> str | None:
         """Mua XP hoặc roll theo luật kinh tế (M4)."""
         eco = (self.active or self.cfg).economy
-        decided = decide_spend_why(st, eco, self.roll_done, self._reroll_hunting(st))
+        decided = decide_spend_why(st, eco, self.roll_done, self._reroll_hunting(st), self.streak.streak)
         if decided is None:
             return None
         kind, why = decided

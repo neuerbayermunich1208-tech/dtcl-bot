@@ -15,6 +15,7 @@ Thứ tự bot tiêu vàng mỗi nhịp:
 6. Vàng dư quá mức lãi tối đa (`interest_cap`) → dùng phần dư: chưa tới `max_level` thì mua XP,
    tới rồi thì roll.
 7. Từ cấp `late_roll_level` trở lên → roll phần vàng trên `late_keep_gold`.
+Chuỗi thắng từ `win_streak_min` trận (giai đoạn 2–3) thì mốc cấp ở bước 2 sớm hơn một cấp, xem `target_level`.
 Ngoài các trường hợp trên, bot giữ vàng theo mốc 10 để ăn lãi; mua tướng cũng không làm tụt mốc lãi
 (trừ tướng muốn mua hoặc tướng để lên sao, được phép tụt một mốc).
 """
@@ -43,8 +44,8 @@ def parse_round_key(key: str) -> Round:
     return int(a), int(b)
 
 
-def target_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
-    """Cấp nên đạt ở vòng hiện tại theo `level_plan` của hồ sơ (mốc cuối cùng đã qua)."""
+def plan_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
+    """Cấp theo `level_plan` của hồ sơ ở vòng `rnd` (mốc cuối cùng đã qua)."""
     if rnd is None:
         return None
     best: tuple[Round, int] | None = None
@@ -53,6 +54,21 @@ def target_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
         if r <= rnd and (best is None or r > best[0]):
             best = (r, lvl)
     return best[1] if best else None
+
+
+def target_level(rnd: Round | None, cfg: EconomyConfig, streak: int = 0) -> int | None:
+    """Cấp nên đạt ở vòng hiện tại.
+
+    Đang chuỗi thắng từ `win_streak_min` trận trở lên ở giai đoạn 2–3 thì lên sớm hơn hồ sơ một cấp
+    (tối đa cấp 6, ví dụ cấp 6 ở 3-1) để giữ chuỗi, như hướng dẫn lên cấp của mobalytics. Hồ sơ không
+    định lên 6 trong giai đoạn 3 (reroll tướng 1 vàng, dừng cấp 5) thì giữ nguyên.
+    """
+    base = plan_level(rnd, cfg)
+    if base is None or rnd is None or cfg.win_streak_min <= 0 or streak < cfg.win_streak_min:
+        return base
+    if rnd >= (4, 1) or (plan_level((3, 7), cfg) or 0) < 6:
+        return base
+    return max(base, min(base + 1, 6))
 
 
 @dataclass(frozen=True)
@@ -132,7 +148,11 @@ def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] =
 
 
 def decide_spend_why(
-    st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = (), hunting: str | None = None
+    st: GameState,
+    cfg: EconomyConfig,
+    roll_done: Collection[str] = (),
+    hunting: str | None = None,
+    streak: int = 0,
 ) -> tuple[Spend, str] | None:
     """Như `decide_spend` nhưng kèm lý do bằng tiếng Việt (cho nhật ký giải thích)."""
     if not cfg.enabled or st.gold is None:
@@ -154,8 +174,10 @@ def decide_spend_why(
     win = roll_window(st.round, cfg, roll_done, st.hp)
     forced_roll = win is not None and win.forced and roll_above(win.floor)
     if level is not None and level < max_level and not forced_roll:
-        target = target_level(st.round, cfg)
+        target = target_level(st.round, cfg, streak)
         if target is not None and level < target and gold - cfg.xp_cost >= cfg.xp_keep_gold:
+            if target != plan_level(st.round, cfg):
+                return "buy_xp", f"chuỗi thắng {streak}: lên cấp {target} sớm để giữ chuỗi"
             return "buy_xp", f"cấp {level} < cấp {target} nên có ở vòng này ({cfg.profile})"
 
     if win is not None and roll_above(win.floor):

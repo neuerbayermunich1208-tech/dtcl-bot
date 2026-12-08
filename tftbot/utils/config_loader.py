@@ -172,6 +172,7 @@ class EconomyConfig(_Strict):
     allin_hp: int = Field(15, ge=0)       # máu <= mức này: roll hết vàng (hướng dẫn "từ trận thua": ~15 máu thì all-in)
     low_hp: int = Field(50, ge=0)         # máu <= mức này: roll xuống tới low_hp_keep
     low_hp_keep: int = Field(30, ge=0)
+    win_streak_min: int = Field(3, ge=0)  # chuỗi thắng từ bấy nhiêu trận (giai đoạn 2–3) thì lên cấp sớm một cấp; 0 = tắt
 
     @model_validator(mode="after")
     def _profile_exists(self) -> "EconomyConfig":

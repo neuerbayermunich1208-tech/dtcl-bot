@@ -30,7 +30,8 @@ Nguồn: seemeta.com/en/tft/set-19/best-comps, seemeta.com/en/tft/set-19/tier-li
 | Reroll 1 vàng: ở cấp thấp, roll trước khi lên cấp; gần 3 sao thì roll sâu | tapin.gg | có (`reroll_hunt_keep`, sau trận thử 7) |
 | Máu thấp thì roll để chặn thua đậm; ~15 máu với đội yếu thì all-in | tapin.gg, mobalytics (bad start) | có (≤50 giữ 30, ≤30 giữ 10); **mới**: ≤15 roll hết |
 | Có 20–30 vàng mà thiếu tướng chính thì đánh giá lại, đừng roll vội | mobalytics (bad start) | chưa |
-| Chuỗi thắng: lên cấp sớm để giữ chuỗi; chuỗi thua: giữ vàng | mobalytics | chưa (bot chưa theo dõi chuỗi) |
+| Chuỗi thắng: lên cấp sớm để giữ chuỗi (cấp 6 ở 3-1); chuỗi thua: giữ vàng | mobalytics leveling guide | **mới**: bot suy thắng/thua từ máu đầu mỗi vòng; chuỗi thắng ≥ 3 ở giai đoạn 2–3 thì lên sớm một cấp (tối đa 6, trừ bài reroll 1 vàng); chuỗi thua thì giữ lịch cũ |
+| Máu tụt bất thường (đọc nhầm số) không được làm bot roll hoảng | trận thử 9 (đọc 32 thành 6) | **mới**: tụt hơn 25 máu một lúc phải đọc ra giống nhau 3 lần mới tin |
 
 ## 3. Đồ
 
@@ -74,6 +75,8 @@ Nguồn: seemeta.com/en/tft/set-19/best-comps, seemeta.com/en/tft/set-19/tier-li
 - https://mobalytics.gg/tft/guides/standard-leveling-strategy
 - https://mobalytics.gg/blog/tft/tft-itemization-guide-how-to-build-the-best-items/
 - https://mobalytics.gg/?p=12371 (chơi từ khởi đầu tệ)
+- https://mobalytics.gg/blog/tft/leveling-guide/ (lên cấp theo chuỗi)
+- https://cellphones.com.vn/sforum/top-5-doi-hinh-dtcl-mua-19-pbe (đội hình mùa 19, tiếng Việt)
 - https://tapin.gg/blogs/tft-leveling-guide-2026
 - https://metabot.gg/en/TFT/guides/tft-positioning-guide-frontline-backline
 - https://www.tacter.com/tft/guides/common-tft-mistakes-9f772d9b

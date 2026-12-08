@@ -138,6 +138,7 @@ game:
     panic_keep: 10
     low_hp: 50                  # máu <= 50 thì không giữ 50 vàng nữa, roll xuống còn 30
     low_hp_keep: 30
+    win_streak_min: 3           # chuỗi thắng từ 3 trận ở giai đoạn 2–3: lên cấp sớm một cấp (vd. cấp 6 ở 3-1); 0 = tắt
 
 hotkeys:
   pause: F8                     # tạm dừng / chạy tiếp
