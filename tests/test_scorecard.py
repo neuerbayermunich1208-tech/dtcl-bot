@@ -137,6 +137,12 @@ def test_roll_speed_reads_time_of_each_action() -> None:
         lines.append(stamp + "Chạm roll (vàng 50, cấp 8, vòng 4-2) tại 100,600")
     c = by_name(score_game(lines))["Mua nhanh lúc roll"]
     assert c.ok is False and "trung vị 3.0 giây (7 lần đo)" in c.detail
+    # log màn hình lưu lại (trận thử 13–14) chỉ có giờ tới giây
+    lines = [P + "Bộ não: bắt đầu trận mới", state("3-6", 43, 6, 6)]
+    lines += [f"21:32:{45 + 2 * i} [INFO] tftbot.core.executor: Chạm roll (vàng 43, cấp 6, vòng 3-6) tại 1211,503"
+              for i in range(6)]
+    c = by_name(score_game(lines))["Mua nhanh lúc roll"]
+    assert c.ok is True and "trung vị 2.0 giây (5 lần đo)" in c.detail
 
 
 def test_split_games_and_score_file(tmp_path) -> None:  # type: ignore[no-untyped-def]

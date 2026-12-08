@@ -26,7 +26,8 @@ STATE = re.compile(
     r"(?:.*\| sổ bàn (\d+))?"
 )
 HP = re.compile(r"brain: Máu: (\d+)")
-STAMP = re.compile(r"(\d\d):(\d\d):(\d\d)[,.](\d{3})")
+# giờ ở đầu dòng: log file có mili giây ("19:00:00,123"), log màn hình lưu lại thì chỉ tới giây ("21:32:45 [INFO]")
+STAMP = re.compile(r"(\d\d):(\d\d):(\d\d)(?:[,.](\d{3}))?")
 TRAITS = re.compile(r"Hệ đang kích trên bàn \((\d+) tướng: (.*)\)")
 LINES = re.compile(r"Vị trí trên bàn: .*\| sai hàng (\d+)")
 STEPS = {
@@ -131,7 +132,7 @@ def _stamp(line: str) -> float | None:
     m = STAMP.search(line[:40])
     if not m:
         return None
-    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4) or 0) / 1000
 
 
 def _rt(rnd: Round) -> str:
