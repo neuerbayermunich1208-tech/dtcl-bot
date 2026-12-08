@@ -36,6 +36,7 @@ NAV_BUTTONS: dict[Screen, str] = {
     Screen.POPUP: "buttons.close_popup",
 }
 IN_GAME = {Screen.LOADING, Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT, Screen.AUGMENT}
+SELF_ADVANCING = {Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT}
 
 
 class StuckError(RuntimeError):
@@ -180,7 +181,9 @@ class GameFlow:
                 return self._tap_key(screen, key)
             return self._event(screen, "wait")
 
-        if stayed >= self._timeout(screen):
+        # Chuẩn bị/giao tranh/đi chợ do game tự chuyển, và giao tranh có shop mở cũng nhận thành
+        # planning, nên ở lâu là bình thường: không thoát kẹt (bấm X/Back sẽ trúng nút trong trận).
+        if stayed >= self._timeout(screen) and screen not in SELF_ADVANCING:
             return self._escape(screen, f"ở {screen.value} quá {stayed:.0f}s")
         if screen in IN_GAME:
             action = self.in_game_handler(screen, image, self.executor, self.layout)

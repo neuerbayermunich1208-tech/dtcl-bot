@@ -129,3 +129,13 @@ def test_queue_only_waits_until_timeout():
     assert step(flow, Screen.QUEUE).action == "wait"
     clock.t += 31
     assert step(flow, Screen.QUEUE).action.startswith("escape")
+
+
+def test_no_escape_when_planning_lasts_long():
+    """Giao tranh có shop mở cũng nhận thành planning, nên ở lâu không được thoát kẹt."""
+    flow, ex, clock, _ = _flow()
+    step(flow, Screen.PLANNING)
+    clock.t += 1000
+    ev = step(flow, Screen.PLANNING)
+    assert not ev.action.startswith("escape")
+    assert ex.actions == []
