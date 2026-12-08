@@ -43,6 +43,10 @@ def good_game() -> list[str]:
     lines += [E + "[3-2] Ghép tạm Bramble Vest cho Vi: chủ lực chưa lên bàn"]
     lines += [P + "Bệ đồ: 1 món (0 chưa rõ)"]
     lines += [E + "Chọn lõi Glass Cannon: lõi hợp bài"] * 3
+    lines += [E + "[3-2] Mua Jinx: tướng chủ lực của bài Test"] * 5
+    lines += [E + "[3-2] Mua Zoe: tướng lấp cho đủ quân trên bàn"] * 2
+    lines += [E + "[5-1] Hệ đang kích trên bàn (8 tướng: Classical 4, Jazz 2, Bodyguard 2)"]
+    lines += [E + "[5-1] Vị trí trên bàn: hai hàng đầu: Nasus, Galio | hai hàng sau: Jhin | sai hàng 0"]
     return lines
 
 
@@ -70,7 +74,32 @@ def test_bad_game_fails_basic_checks() -> None:
 def test_good_game_passes_all() -> None:
     card = score_game(good_game())
     assert not card.failed, card.render()
-    assert card.passed == len(card.checks)
+    assert card.steps_passed == 9, card.render()
+    assert "đạt 9/9 bước" in card.render()
+    c = by_name(card)
+    assert c["Mua tướng của bài"].ok and "7 lần mua, 5 lần là tướng của bài" in c["Mua tướng của bài"].detail
+    assert c["Kích hệ theo giai đoạn"].ok and c["Tướng đứng đúng hàng"].ok
+
+
+def test_nine_steps_follow_user_list() -> None:
+    """Bảng chấm xếp đúng 9 bước cơ bản người chơi nêu, theo đúng thứ tự."""
+    from tftbot.tools.scorecard import STEPS
+
+    assert list(STEPS.values()) == [
+        "Mua", "Bán", "Kiểm tra máu", "Nâng cấp lv", "Hệ/tộc của mùa hiện tại", "Ghép đồ phù hợp với đội hình",
+        "Ghép đồ tạm giữ máu", "Bán tướng khi không cần", "Xếp vị trí theo vai trò",
+    ]
+    card = score_game(bad_game())
+    assert card.step_ok(1) is False and card.step_ok(3) is False and card.step_ok(5) is None
+    assert card.steps_passed <= 2
+
+
+def test_wrong_line_and_weak_traits_fail_their_steps() -> None:
+    lines = good_game()
+    lines += [E + "[5-1] Hệ đang kích trên bàn (8 tướng: chưa kích hệ nào)"]
+    lines += [E + "[5-1] Vị trí trên bàn: hai hàng đầu: Jhin | hai hàng sau: Nasus | sai hàng 2 (Jhin, Nasus)"]
+    card = score_game(lines)
+    assert card.step_ok(5) is False and card.step_ok(9) is False
 
 
 def test_split_games_and_score_file(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -89,7 +118,7 @@ def test_cli_scorecard(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def
     f = tmp_path / "x.log"
     f.write_text("\n".join(good_game()), encoding="utf-8")
     assert main(["scorecard", "--log", str(f)]) == 0
-    assert "Bảng chấm bước cơ bản" in capsys.readouterr().out
+    assert "Bảng chấm 9 bước cơ bản" in capsys.readouterr().out
 
 
 def test_board_count_uses_bot_book_when_bars_undercount() -> None:

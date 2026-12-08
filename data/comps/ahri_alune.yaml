@@ -14,6 +14,14 @@ units:
   Malzahar:  {role: support, pos: [4, 2]}
   Dr. Mundo: {role: tank, pos: [1, 1]}
 # Flowchart Wasianiverson (Cá Nóc TFT, 19.1): mở đầu Ziggs 2 sao + Kobuko rồi chuyển sang Ahri Alune.
+# Đội hình từng cấp và mốc lên cấp: metatft.com/comps (Choreographer Ahri, Ranked 19.1b, Bạch Kim trở lên, xem 08/12/2026),
+# là đội người chơi bài này hay dùng nhất ở mỗi cấp. TFTAcademy: giữ Neeko để mở khóa Alune, giai đoạn 3 thêm Prodigy.
+boards:
+  4: [Gnar, Olaf, Annie, Karthus]                                # Pentakill 3, Juggernaut 2, Arcanist 2
+  5: [Sett, Taric, Zoe, Annie, Renekton]                         # Beach Pop 3, Frontman 2, Juggernaut 2, Arcanist 2
+  6: [Lillia, Neeko, Gragas, Ekko, "K'Sante", Malzahar]          # Prodigy 3, Bodyguard 2, Juggernaut 2, K/DA 3
+  7: [Lillia, Neeko, Gragas, Ekko, "K'Sante", Malzahar, Alune]   # Prodigy 4, Bodyguard 2, Juggernaut 2, K/DA 3
+plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-2": 8, "5-6": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
 early: [Ziggs, Kobuko, Neeko, Lux, Elise, Annie, Ekko]
 components: [rod, tear, chain_vest, sparring_gloves]
 augments: [Glass Cannon, Staffsmith, Caster Apprentice, Cybernetic Uplink, Commerce Core, Wand Overflow,

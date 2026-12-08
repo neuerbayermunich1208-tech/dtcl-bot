@@ -1,5 +1,9 @@
 """Bảng chấm các bước cơ bản của một trận, đọc từ file log chính (`logs/<instance>/<ngày>.log`).
 
+Bảng xếp theo đúng 9 bước cơ bản người chơi nêu (2026-12-08): mua, bán, kiểm tra máu, nâng cấp, hệ/tộc,
+ghép đồ hợp đội hình, ghép đồ tạm giữ máu, bán tướng khi không cần, xếp vị trí theo vai trò. Mỗi bước có
+một hay nhiều mục nhỏ; bước đạt khi mọi mục nhỏ chấm được đều đạt.
+
 Mục đích: sau mỗi trận thấy ngay bước cơ bản nào chưa chạy (đọc máu, đủ quân trên bàn, lên cấp, roll,
 tiêu vàng trước khi bị loại, ghép đồ, bán nhầm tướng, chọn lõi), thay vì dò từng lỗi trong log. Chỉ khi
 bảng này đạt hết mới nên thêm chiến thuật mới.
@@ -22,6 +26,14 @@ STATE = re.compile(
     r"(?:.*\| sổ bàn (\d+))?"
 )
 HP = re.compile(r"brain: Máu: (\d+)")
+STAMP = re.compile(r"^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d),(\d{3})")
+TRAITS = re.compile(r"Hệ đang kích trên bàn \((\d+) tướng: (.*)\)")
+LINES = re.compile(r"Vị trí trên bàn: .*\| sai hàng (\d+)")
+STEPS = {
+    1: "Mua", 2: "Bán", 3: "Kiểm tra máu", 4: "Nâng cấp lv", 5: "Hệ/tộc của mùa hiện tại",
+    6: "Ghép đồ phù hợp với đội hình", 7: "Ghép đồ tạm giữ máu", 8: "Bán tướng khi không cần",
+    9: "Xếp vị trí theo vai trò",
+}
 BENCH_ITEMS = re.compile(r"Bệ đồ: (\d+) món")
 # cấp tối thiểu nên có khi kết thúc vòng (mốc lỏng, đúng cho mọi hồ sơ kể cả bài reroll)
 LEVEL_MIN: dict[Round, int] = {(2, 5): 4, (3, 2): 5, (4, 2): 7, (5, 1): 8}
@@ -32,6 +44,7 @@ class Check:
     name: str
     ok: bool | None  # None = không đủ dữ liệu để chấm
     detail: str
+    step: int = 0    # thuộc bước cơ bản nào (1..9, xem STEPS); 0 = ngoài 9 bước
 
 
 @dataclass
@@ -40,6 +53,10 @@ class RoundStats:
     board: int = 0        # số tướng trên bàn nhiều nhất thấy được lúc không có địch
     bench: int = 0        # hàng chờ lúc đó
     planning: bool = False
+    bench_full: bool = False   # có lúc chuẩn bị hàng chờ đầy
+    bench_items: int = 0       # số món nhiều nhất nằm trên bệ đồ trong vòng
+    traits: int | None = None  # số hệ đang kích ở dòng ghi cuối của vòng
+    wrong_line: int | None = None  # số tướng đứng sai hàng ở dòng ghi cuối của vòng
 
 
 @dataclass
@@ -55,13 +72,35 @@ class Scorecard:
     def failed(self) -> list[Check]:
         return [c for c in self.checks if c.ok is False]
 
+    def step_ok(self, step: int) -> bool | None:
+        """Một bước đạt khi mọi mục nhỏ chấm được của nó đều đạt; None nếu chưa mục nào chấm được."""
+        graded = [c.ok for c in self.checks if c.step == step and c.ok is not None]
+        return all(graded) if graded else None
+
+    @property
+    def steps_passed(self) -> int:
+        return sum(1 for s in STEPS if self.step_ok(s))
+
     def render(self) -> str:
         rnd = f"{self.last_round[0]}-{self.last_round[1]}" if self.last_round else "?"
         graded = [c for c in self.checks if c.ok is not None]
-        lines = [f"Bảng chấm bước cơ bản (trận tới vòng {rnd}): đạt {self.passed}/{len(graded)}"]
-        for c in self.checks:
-            mark = "ĐẠT " if c.ok else "CHƯA" if c.ok is False else " ?  "
-            lines.append(f"  [{mark}] {c.name}: {c.detail}")
+        lines = [
+            f"Bảng chấm 9 bước cơ bản (trận tới vòng {rnd}): đạt {self.steps_passed}/{len(STEPS)} bước"
+            f" ({self.passed}/{len(graded)} mục nhỏ)"
+        ]
+
+        def mark(ok: bool | None) -> str:
+            return "ĐẠT " if ok else "CHƯA" if ok is False else " ?  "
+
+        for step, title in STEPS.items():
+            lines.append(f"{step}. [{mark(self.step_ok(step))}] {title}")
+            for c in self.checks:
+                if c.step == step:
+                    lines.append(f"     [{mark(c.ok)}] {c.name}: {c.detail}")
+        extra = [c for c in self.checks if c.step == 0]
+        if extra:
+            lines.append("Ngoài 9 bước:")
+            lines += [f"     [{mark(c.ok)}] {c.name}: {c.detail}" for c in extra]
         return "\n".join(lines)
 
 
@@ -84,6 +123,14 @@ def _num(text: str) -> int | None:
     return int(text) if text.isdigit() else None
 
 
+def _stamp(line: str) -> float | None:
+    """Giây trong ngày của dòng log (đủ để đo khoảng cách giữa hai thao tác gần nhau)."""
+    m = STAMP.match(line)
+    if not m:
+        return None
+    return int(m.group(2)) * 3600 + int(m.group(3)) * 60 + int(m.group(4)) + int(m.group(5)) / 1000
+
+
 def _rt(rnd: Round) -> str:
     return f"{rnd[0]}-{rnd[1]}"
 
@@ -102,7 +149,16 @@ def score_game(lines: list[str]) -> Scorecard:
     aug_picks = aug_blind = 0
     streak_lines = 0
     places = place_fail = repositions = swaps = 0
+    buys = comp_buys = buy_fail = 0
+    temp_items = sold_filler = sold_allin = looks = orb_taps = 0
+    roll_at: float | None = None
+    roll_gaps: list[float] = []
     for line in lines:
+        if "executor: Chạm " in line or "executor: Kéo " in line:
+            t = _stamp(line)
+            if roll_at is not None and t is not None and 0 <= t - roll_at <= 15:
+                roll_gaps.append(t - roll_at)  # từ lúc bấm roll tới thao tác kế tiếp (mua hoặc roll tiếp)
+            roll_at = t if "Chạm roll (" in line else None
         if m := STATE.search(line):
             rnd = _round(m.group(1))
             if rnd is not None and (cur is None or rnd >= cur):
@@ -119,6 +175,7 @@ def score_game(lines: list[str]) -> Scorecard:
                 if enemies == 0 and board > 0:
                     board = max(board, book)  # thanh máu hay đếm thiếu khi bị che: lấy thêm sổ ghi của bot
                     rs.planning = True
+                    rs.bench_full = rs.bench_full or bench >= int(m.group(8))
                     if board >= rs.board:
                         rs.board, rs.bench = board, bench
             continue
@@ -137,10 +194,34 @@ def score_game(lines: list[str]) -> Scorecard:
             sold_unknown += "Kéo bán ? " in line or "Kéo bán None " in line
         elif re.search(r"explain: \[\S+\] Ghép (?!tạm)", line):
             items_ok += 1
+        elif re.search(r"explain: \[\S+\] Ghép tạm", line):
+            temp_items += 1
+        elif re.search(r"explain: \[\S+\] Mua ", line):
+            buys += 1
+            comp_buys += "của bài" in line
+        elif re.search(r"brain: Mua .* không được", line):
+            buy_fail += 1
+        elif "explain: Bán " in line:
+            sold_filler += "tướng lấp vừa được" in line
+            sold_allin += "all in" in line
+        elif m := TRAITS.search(line):
+            if cur is not None:
+                text = m.group(2)
+                rounds.setdefault(cur, RoundStats()).traits = 0 if "chưa kích" in text else len(text.split(", "))
+        elif m := LINES.search(line):
+            if cur is not None:
+                rounds.setdefault(cur, RoundStats()).wrong_line = int(m.group(1))
+        elif "Hạ shop để nhìn quanh sân" in line and "explain" in line:
+            looks += 1
+        elif "Chạm nhặt quả cầu" in line:
+            orb_taps += 1
         elif "không rời bệ" in line:
             items_fail += 1
         elif m := BENCH_ITEMS.search(line):
             bench_items = int(m.group(1))
+            if cur is not None:
+                rs = rounds.setdefault(cur, RoundStats())
+                rs.bench_items = max(rs.bench_items, bench_items)
         elif "explain: Chọn lõi" in line:
             aug_picks += 1
             aug_blind += "không có lõi nào trong danh sách" in line
@@ -150,7 +231,7 @@ def score_game(lines: list[str]) -> Scorecard:
             places += 1
         elif "Đặt tướng lên ô" in line and "không ăn" in line:
             place_fail += 1
-        elif "về vị trí của bài" in line:
+        elif "về vị trí của bài" in line or ("explain" in line and "đang đứng sai hàng" in line):
             repositions += 1
         elif "Kéo đổi " in line:
             swaps += 1
@@ -159,19 +240,9 @@ def score_game(lines: list[str]) -> Scorecard:
     add = card.checks.append
     played = sorted(r for r in rounds if r[0] >= 2)
     reached4 = cur is not None and cur >= (4, 1)
+    med = sorted(roll_gaps)[len(roll_gaps) // 2] if roll_gaps else None
 
-    # 1. Đọc máu
-    if hp_reads:
-        last_rnd, last_hp = hp_reads[-1]
-        late = last_rnd is not None and cur is not None and (cur[0] - last_rnd[0]) * 7 + cur[1] - last_rnd[1] <= 3
-        add(Check(
-            "Đọc máu", len(hp_reads) >= 4 and late,
-            f"{len(hp_reads)} lần, lần cuối {last_hp} máu ở vòng {_rt(last_rnd) if last_rnd else '?'}",
-        ))
-    else:
-        add(Check("Đọc máu", False, "cả trận không đọc được máu lần nào"))
-
-    # 2. Bàn đủ quân theo cấp
+    # ---- 1. Mua ----
     pvp = [r for r in played if r[1] != 4 and rounds[r].planning and rounds[r].level]
     short = [r for r in pvp if rounds[r].board < rounds[r].level]
     if pvp:
@@ -180,18 +251,39 @@ def score_game(lines: list[str]) -> Scorecard:
         )
         add(Check(
             "Bàn đủ quân theo cấp", len(short) <= 0.2 * len(pvp),
-            f"thiếu quân {len(short)}/{len(pvp)} vòng" + (f": {worst}" if short else ""),
+            f"thiếu quân {len(short)}/{len(pvp)} vòng" + (f": {worst}" if short else ""), 1,
         ))
     else:
-        add(Check("Bàn đủ quân theo cấp", None, "không có dòng trạng thái lúc chuẩn bị"))
+        add(Check("Bàn đủ quân theo cấp", None, "không có dòng trạng thái lúc chuẩn bị", 1))
+    if buys:
+        add(Check(
+            "Mua tướng của bài", comp_buys >= 0.5 * buys and buy_fail <= 3,
+            f"{buys} lần mua, {comp_buys} lần là tướng của bài, {buy_fail} lần bấm mua không ăn", 1,
+        ))
+    else:
+        add(Check("Mua tướng của bài", False if played else None, "không mua tướng nào", 1))
+    if med is not None and len(roll_gaps) >= 5:
+        add(Check("Mua nhanh lúc roll", med <= 2.0,
+                  f"từ lúc bấm roll tới thao tác kế tiếp: trung vị {med:.1f} giây ({len(roll_gaps)} lần đo)", 1))
+    else:
+        add(Check("Mua nhanh lúc roll", None, "chưa đủ lần roll để đo", 1))
 
-    # Kéo tướng: một trận chỉ cần khoảng 15–25 lần đưa tướng lên bàn; nhiều hơn hẳn là kéo đi kéo lại
-    add(Check(
-        "Đưa tướng lên bàn không lặp", places <= 30 and place_fail <= 5,
-        f"{places} lần đưa lên ({place_fail} lần không ăn), {repositions} lần xếp lại vị trí, {swaps} lần đổi tướng",
-    ))
+    # ---- 2. Bán ----
+    add(Check("Không bán tướng chưa rõ tên", sold_unknown <= 2, f"bán '?' {sold_unknown} lần trên {sold} lần bán", 2))
 
-    # 3. Lên cấp
+    # ---- 3. Kiểm tra máu ----
+    if hp_reads:
+        last_rnd, last_hp = hp_reads[-1]
+        late = last_rnd is not None and cur is not None and (cur[0] - last_rnd[0]) * 7 + cur[1] - last_rnd[1] <= 3
+        add(Check(
+            "Đọc máu", len(hp_reads) >= 4 and late,
+            f"{len(hp_reads)} lần, lần cuối {last_hp} máu ở vòng {_rt(last_rnd) if last_rnd else '?'}", 3,
+        ))
+    else:
+        add(Check("Đọc máu", False, "cả trận không đọc được máu lần nào", 3))
+    add(Check("Biết chuỗi thắng/thua", streak_lines >= 3 if played else None, f"ghi được {streak_lines} kết quả vòng", 3))
+
+    # ---- 4. Nâng cấp lv (và tiêu vàng đúng lúc) ----
     lv_fail, lv_seen = [], []
     for rnd, need in LEVEL_MIN.items():
         at = [r for r in rounds if r >= rnd and r[0] == rnd[0]]
@@ -202,50 +294,90 @@ def score_game(lines: list[str]) -> Scorecard:
         if got < need:
             lv_fail.append(f"{_rt(rnd)} cấp {got} (cần {need})")
     if lv_seen:
-        add(Check("Lên cấp đúng mốc", not lv_fail, "; ".join(lv_fail) if lv_fail else ", ".join(lv_seen)))
+        add(Check("Lên cấp đúng mốc", not lv_fail, "; ".join(lv_fail) if lv_fail else ", ".join(lv_seen), 4))
     else:
-        add(Check("Lên cấp đúng mốc", None, "trận chưa tới mốc nào"))
-
-    # 4. Roll
+        add(Check("Lên cấp đúng mốc", None, "trận chưa tới mốc nào", 4))
     if reached4:
-        add(Check("Có roll tìm tướng", rolls >= 8, f"{rolls} lần roll, {xp_buys} lần mua XP"))
+        add(Check("Có roll tìm tướng", rolls >= 8, f"{rolls} lần roll, {xp_buys} lần mua XP", 4))
     else:
-        add(Check("Có roll tìm tướng", None, f"{rolls} lần roll (trận chưa tới giai đoạn 4)"))
+        add(Check("Có roll tìm tướng", None, f"{rolls} lần roll (trận chưa tới giai đoạn 4)", 4))
     add(Check(
         "Roll/XP không bị chặn nhầm", roll_blocked <= 2 and xp_blocked <= 2,
-        f"roll bị chặn {roll_blocked} lần, XP bị chặn {xp_blocked} lần",
+        f"roll bị chặn {roll_blocked} lần, XP bị chặn {xp_blocked} lần", 4,
     ))
-
-    # 5. Vàng còn lại
     if last_gold is None:
-        add(Check("Tiêu hết vàng trước khi bị loại", None, "không đọc được vàng"))
+        add(Check("Tiêu hết vàng trước khi bị loại", None, "không đọc được vàng", 4))
     else:
-        add(Check("Tiêu hết vàng trước khi bị loại", last_gold <= 10, f"còn {last_gold} vàng ở lần đọc cuối"))
+        add(Check("Tiêu hết vàng trước khi bị loại", last_gold <= 10, f"còn {last_gold} vàng ở lần đọc cuối", 4))
 
-    # 6. Bán nhầm tướng
-    add(Check("Không bán tướng chưa rõ tên", sold_unknown <= 2, f"bán '?' {sold_unknown} lần trên {sold} lần bán"))
+    # ---- 5. Hệ/tộc ----
+    with_traits = [r for r in played if rounds[r].traits is not None]
+    if with_traits:
+        # từ giai đoạn 2 phải kích ít nhất 1 hệ, từ giai đoạn 3 ít nhất 2, từ giai đoạn 4 ít nhất 3
+        need = {2: 1, 3: 2}
+        weak = [r for r in with_traits if (rounds[r].traits or 0) < need.get(r[0], 3)]
+        last = with_traits[-1]
+        add(Check(
+            "Kích hệ theo giai đoạn", len(weak) <= 0.2 * len(with_traits),
+            f"{len(weak)}/{len(with_traits)} vòng kích thiếu hệ; vòng {_rt(last)} đang kích {rounds[last].traits} hệ"
+            + (": thiếu ở " + ", ".join(_rt(r) for r in weak[:5]) if weak else ""), 5,
+        ))
+    else:
+        add(Check("Kích hệ theo giai đoạn", None, "log chưa có dòng 'Hệ đang kích trên bàn' (bản cũ)", 5))
 
-    # 7. Đồ
+    # ---- 6. Ghép đồ phù hợp với đội hình ----
     if items_ok or items_fail:
         add(Check(
             "Ghép đồ", items_ok >= 3 and items_fail <= items_ok + 2,
-            f"ghép được {items_ok} món, kéo hỏng {items_fail} lần",
+            f"ghép được {items_ok} món của bài, kéo hỏng {items_fail} lần", 6,
         ))
     else:
-        add(Check("Ghép đồ", False if reached4 else None, "không ghép được món nào"))
-    if bench_items is not None:
-        add(Check("Đồ không nằm phí trên bệ", bench_items <= 2, f"còn {bench_items} món trên bệ ở lần đọc cuối"))
-    else:
-        add(Check("Đồ không nằm phí trên bệ", None, "log chưa có dòng 'Bệ đồ' (bản cũ)"))
+        add(Check("Ghép đồ", False if reached4 else None, "không ghép được món nào", 6))
 
-    # 8. Lõi
+    # ---- 7. Ghép đồ tạm giữ máu ----
+    if bench_items is not None:
+        idle = [r for r in played if r[0] >= 3 and rounds[r].bench_items >= 3]
+        add(Check(
+            "Đồ không nằm phí trên bệ", bench_items <= 2 and len(idle) <= 3,
+            f"còn {bench_items} món trên bệ ở lần đọc cuối; {len(idle)} vòng (từ giai đoạn 3) có từ 3 món nằm chờ; "
+            f"ghép tạm {temp_items} lần", 7,
+        ))
+    else:
+        add(Check("Đồ không nằm phí trên bệ", None, "log chưa có dòng 'Bệ đồ' (bản cũ)", 7))
+
+    # ---- 8. Bán tướng khi không cần ----
+    full = [r for r in pvp if rounds[r].bench_full]
+    if pvp:
+        add(Check(
+            "Hàng chờ không bị đầy", len(full) <= 0.25 * len(pvp),
+            f"hàng chờ đầy ở {len(full)}/{len(pvp)} vòng; bán {sold_filler} tướng lấp sau khi thay, "
+            f"bán {sold_allin} tướng để all in", 8,
+        ))
+    else:
+        add(Check("Hàng chờ không bị đầy", None, "không có dòng trạng thái lúc chuẩn bị", 8))
+
+    # ---- 9. Xếp vị trí theo vai trò ----
+    # Kéo tướng: một trận chỉ cần khoảng 15–25 lần đưa tướng lên bàn; nhiều hơn hẳn là kéo đi kéo lại
+    add(Check(
+        "Đưa tướng lên bàn không lặp", places <= 30 and place_fail <= 5,
+        f"{places} lần đưa lên ({place_fail} lần không ăn), {repositions} lần xếp lại vị trí, {swaps} lần đổi tướng", 9,
+    ))
+    with_lines = [r for r in played if rounds[r].wrong_line is not None]
+    if with_lines:
+        bad = [r for r in with_lines if rounds[r].wrong_line]
+        add(Check(
+            "Tướng đứng đúng hàng", len(bad) <= 0.2 * len(with_lines),
+            f"{len(bad)}/{len(with_lines)} vòng còn tướng đứng sai hàng (đỡ đòn ở sau hoặc đánh xa ở trước)", 9,
+        ))
+    else:
+        add(Check("Tướng đứng đúng hàng", None, "log chưa có dòng 'Vị trí trên bàn' (bản cũ)", 9))
+
+    # ---- Ngoài 9 bước ----
     if aug_picks:
         add(Check("Chọn lõi có căn cứ", aug_blind <= 1, f"{aug_picks} lõi, {aug_blind} lần chọn thẻ giữa vì không biết lõi nào"))
     else:
         add(Check("Chọn lõi có căn cứ", None, "không thấy dòng chọn lõi"))
-
-    # 9. Chuỗi thắng/thua
-    add(Check("Biết chuỗi thắng/thua", streak_lines >= 3 if played else None, f"ghi được {streak_lines} kết quả vòng"))
+    add(Check("Nhặt ngọc", None, f"{orb_taps} lần bấm nhặt, {looks} lần hạ shop nhìn quanh sân"))
     return card
 
 

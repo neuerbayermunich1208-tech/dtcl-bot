@@ -10,8 +10,14 @@ units:
   Evelynn:   {role: carry, pos: [1, 6], items: ["Rabadon's Deathcap", Hand of Justice, Jeweled Gauntlet]}
   Graves:    {role: support, pos: [1, 2]}
   Ekko:      {role: tank, pos: [1, 3]}
-  "K'Sante": {role: tank, pos: [2, 4]}
-  Kennen:    {role: support, pos: [4, 4]}
+  "K'Sante": {role: tank, pos: [1, 1]}
+  Kennen:    {role: tank, pos: [1, 4]}
+# Đội hình theo giai đoạn (cấp N dùng N tướng đầu). Trang meta không có hướng dẫn đầu trận cho bài này:
+# toàn bộ do bot suy từ bảng hệ (Renegade và True Damage quanh Qiyana).
+boards:
+  early: [Qiyana, Gragas, Samira, Olaf, Kennen]                       # Renegade 2, Juggernaut 2
+  mid:   [Qiyana, Gragas, Ekko, Evelynn, Kennen, Samira, "K'Sante"]   # True Damage 3, Renegade 3, Juggernaut 2, Bodyguard 2
+  late:  [Qiyana, Gragas, Evelynn, Graves, Ekko, "K'Sante", Kennen, Samira]  # Renegade 4, True Damage 3
 early: [Qiyana, Gnar, Gragas, Kennen]
 components: [sparring_gloves, bf_sword, chain_vest, negatron_cloak]
 augments: []

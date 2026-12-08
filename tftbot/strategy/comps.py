@@ -21,6 +21,13 @@ explain = logging.getLogger("tftbot.explain")
 
 TIER_BONUS = {"S": 2.0, "A": 1.0, "B": 0.0, "C": -1.0}
 ROLES = ("carry", "tank", "support")
+STAGES = ("early", "mid", "late")
+STAGE_VI = {"early": "đầu trận", "mid": "giữa trận", "late": "cuối trận"}
+
+
+def stage_of(level: int) -> str:
+    """Giai đoạn của đội hình theo cấp: tới cấp 5 là đầu trận, cấp 6–7 giữa trận, từ cấp 8 cuối trận."""
+    return "early" if level <= 5 else "mid" if level <= 7 else "late"
 
 
 @dataclass(frozen=True)
@@ -50,6 +57,10 @@ class Comp:
     plan: EconomyProfile | None = None  # lịch vận hành riêng của bài (mốc cấp, lúc roll); None = dùng hồ sơ `profile`
     source: str = ""                    # trang meta/hướng dẫn làm nguồn cho bài này
     updated: str = ""                   # ngày cập nhật gần nhất (YYYY-MM-DD)
+    # Đội hình theo giai đoạn. Khóa là cấp ("4".."8": đội hình đúng cấp đó, như bảng "early boards" của trang
+    # meta) hoặc tên giai đoạn (tên tướng theo thứ tự ưu tiên, cấp N dùng N tướng đầu): "early" cấp 4–5,
+    # "mid" cấp 6–7, "late" cấp 8 (không ghi thì lấy 8 tướng đầu của `units`); cấp 9+ là `units`.
+    boards: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def core(self) -> list[str]:
@@ -61,11 +72,60 @@ class Comp:
         """Tướng chủ lực nhận đồ, theo thứ tự trong file."""
         return [u.name for u in self.units.values() if u.role == "carry"]
 
-    def wanted(self, stage: int) -> list[str]:
-        """Tướng nên mua: đội hình cuối, cộng tướng giữ đầu trận khi còn ở giai đoạn 2–3."""
+    def board_for(self, level: int) -> list[str]:
+        """Đội hình nên đứng trên bàn ở cấp này (tối đa `level` tướng), theo giai đoạn đầu/giữa/cuối của bài."""
+        stage = stage_of(level)
+        if str(level) in self.boards:
+            names = list(self.boards[str(level)])
+        elif stage == "late":
+            late = list(self.boards.get("late") or ())
+            if level <= 8 and late:
+                names = late
+            else:
+                names = list(self.units) + [n for n in late if n not in self.units]
+        elif self.boards.get(stage):
+            names = list(self.boards[stage])
+        else:
+            # không ghi đúng cấp này: lấy đội hình của cấp gần nhất trong cùng giai đoạn (cấp 3 dùng đội cấp 4)
+            near = sorted(
+                (int(k) for k in self.boards if k.isdigit() and stage_of(int(k)) == stage),
+                key=lambda k: (abs(k - level), k),
+            )
+            names = list(self.boards[str(near[0])]) if near else []
+        return names[: max(level, 0)]
+
+    def stage_names(self, stage: str) -> list[str]:
+        """Mọi tướng của một giai đoạn (đội hình ghi theo tên giai đoạn lẫn theo cấp)."""
+        names = list(self.boards.get(stage) or ())
+        for key in sorted(k for k in self.boards if k.isdigit() and stage_of(int(k)) == stage):
+            names += [n for n in self.boards[key] if n not in names]
+        return names
+
+    @property
+    def stage_units(self) -> set[str]:
+        """Mọi tướng có mặt trong đội hình của một giai đoạn nào đó."""
+        return {n for names in self.boards.values() for n in names}
+
+    def wanted(self, stage: int, level: int | None = None) -> list[str]:
+        """Tướng nên mua lúc này: đội hình cuối, cộng tướng chuyển tiếp đang cần.
+
+        Tướng chuyển tiếp (đội hình đầu/giữa trận, không có trong đội hình cuối) chỉ mua khi thuộc đội hình của
+        cấp hiện tại hoặc cấp kế tiếp: mua về là lên bàn được ngay. Trận thử 14: bot mua mọi tướng "giữ đầu trận"
+        rồi để chật hàng chờ tới giai đoạn 4, nhiều tướng không bao giờ lên bàn. Qua giai đoạn rồi thì tướng
+        chuyển tiếp không còn nằm trong danh sách, bộ não sẽ thay và bán dần.
+        Không biết cấp (`level` None, cách gọi cũ) thì giai đoạn 2–3 lấy cả đội hình đầu và giữa trận."""
         names = list(self.units)
-        if stage <= 3:
-            names += [n for n in self.early if n not in self.units]
+        names += [n for n in self.stage_names("late") if n not in names]
+        if level is None:
+            groups = (self.stage_names("early"), self.stage_names("mid")) if stage <= 3 else ()
+        elif level < 8:
+            groups = (self.board_for(level), self.board_for(level + 1))
+        else:
+            groups = ()
+        for group in groups:
+            names += [n for n in group if n not in names]
+        if stage <= 2 or (level is None and stage <= 3):
+            names += [n for n in self.early if n not in names]  # tướng giữ đầu trận: chỉ lúc vàng chưa quan trọng
         return names
 
     def item_plan(self) -> list[tuple[str, str]]:
@@ -113,6 +173,21 @@ def _comp_from_dict(key: str, data: dict, champions: Iterable[str], items: Itera
     for n in early:
         if champs and n not in champs:
             errors.append(f"early: tướng '{n}' không có trong data/champions.yaml")
+    boards: dict[str, tuple[str, ...]] = {}
+    for stage, names in (data.get("boards") or {}).items():
+        stage = str(stage)
+        if stage not in STAGES and not (stage.isdigit() and 1 <= int(stage) <= 10):
+            errors.append(f"boards: '{stage}' phải là {'/'.join(STAGES)} hoặc một cấp 1-10")
+            continue
+        names = tuple(str(n) for n in (names or []))
+        if stage.isdigit() and len(names) > int(stage):
+            errors.append(f"boards.{stage}: {len(names)} tướng nhiều hơn số ô của cấp {stage}")
+        for n in names:
+            if champs and n not in champs:
+                errors.append(f"boards.{stage}: tướng '{n}' không có trong data/champions.yaml")
+        if len(set(names)) != len(names):
+            errors.append(f"boards.{stage}: có tướng ghi hai lần")
+        boards[str(stage)] = names
     requires = {str(k): int(v) for k, v in (data.get("requires") or {}).items()}
     plan = None
     if data.get("plan"):
@@ -126,7 +201,7 @@ def _comp_from_dict(key: str, data: dict, champions: Iterable[str], items: Itera
         key, name, tier, profile, units, early,
         tuple(str(c) for c in (data.get("components") or [])),
         tuple(str(a) for a in (data.get("augments") or [])),
-        requires, plan, str(data.get("source") or ""), str(data.get("updated") or ""),
+        requires, plan, str(data.get("source") or ""), str(data.get("updated") or ""), boards,
     )
 
 
@@ -185,7 +260,8 @@ def score_comp(comp: Comp, owned: Counter, shop: Iterable[str | None], stage: in
             score += n * (3.0 if u.core else 1.5)
             reasons.append(f"có {owned[u.name]} {u.name}")
     if stage <= 3:
-        for name in comp.early:
+        opener = list(dict.fromkeys([*comp.stage_names("early"), *comp.stage_names("mid"), *comp.early]))
+        for name in opener:
             if name not in comp.units and owned[name]:
                 score += min(owned[name], 3) * 1.0
                 reasons.append(f"có {owned[name]} {name} (giữ đầu trận)")

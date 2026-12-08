@@ -118,8 +118,12 @@ def test_buys_last_copy_for_two_star_filler_on_board() -> None:
     roster = Roster()
     roster.owned["Jax"] = 2
     s = st(gold=30, round=(4, 2), level=6, board_units=6, shop=["Jax", "Zoe", None, None, None])
-    assert plan_buys(s, roster, cfg, CHAMPS) == []
+    # bản thứ ba là lên 2 sao ngay: luôn mua, dù tướng đang ở bàn hay hàng chờ, dù không thuộc bài
+    assert plan_buys(s, roster, cfg, CHAMPS) == [0]
     assert plan_buys(s, roster, cfg, CHAMPS, on_board={"Jax"}) == [0]
+    # kể cả khi hàng chờ đầy (game tự ghép, không tốn ô) và đang giữ mốc lãi
+    full = st(gold=30, round=(4, 2), level=6, board_units=6, bench=[True] * 9, shop=["Jax", "Zoe", None, None, None])
+    assert plan_buys(full, roster, cfg, CHAMPS) == [0]
 
 
 def test_bad_round_key_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -152,7 +156,7 @@ class NoOrbs:
 
 def brain_with(states: list[GameState]) -> InGameBrain:
     layout = load_layout((1280, 720))
-    return InGameBrain(layout, SeqReader(states), GameConfig(), CHAMPS, [], orbs=NoOrbs())  # type: ignore[arg-type]
+    return InGameBrain(layout, SeqReader(states), GameConfig(look_around=False), CHAMPS, [], orbs=NoOrbs())  # type: ignore[arg-type]
 
 
 def test_brain_buys_xp_with_excess_gold() -> None:

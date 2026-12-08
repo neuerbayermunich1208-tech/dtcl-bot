@@ -13,6 +13,15 @@ units:
   Gnar:         {role: support, pos: [4, 1]}
   Pyke:         {role: support, pos: [2, 2]}
   Twisted Fate: {role: support, pos: [4, 4]}
+# Đội hình từng cấp và mốc lên cấp: metatft.com/comps (Juggernaut Vayne, Ranked 19.1b, Bạch Kim trở lên, xem 08/12/2026).
+# bunnymuffins: lên 7 khi còn trên 30 vàng để mở khóa Vayne; cấp 8 là 4 Trickshot + 4 Juggernaut; cấp 9 thêm Pyke, Twisted Fate.
+boards:
+  4: [Gnar, Olaf, Taric, Karthus]                                # Pentakill 3, Juggernaut 2
+  5: [Gnar, Olaf, Taric, Karthus, Samira]                        # thêm Trickshot 2
+  6: [Gnar, Olaf, Taric, Annie, Gragas, Samira]                  # Juggernaut 4, Trickshot 2
+  7: [Gnar, Olaf, Taric, Graves, Vayne, Yorick, Zac]             # Juggernaut 4, Pentakill 3, Beach Pop 3, Trickshot 2, Rock 2 tướng
+  late: [Vayne, Graves, Zac, Yorick, Taric, Olaf, Gnar, Samira]  # cấp 8: Juggernaut 4, Trickshot 3, Pentakill 3, Beach Pop 3, Renegade 2
+plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-2": 8, "5-3": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
 early: [Gnar, Olaf, Taric, Karthus]
 components: [recurve_bow, rod, bf_sword, sparring_gloves]
 augments: [Gilded Steel, Bodyguard Training, Ascension, Focused Fire, Cybernetic Implants, "That's That Espresso",

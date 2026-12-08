@@ -147,7 +147,7 @@ class NoOrbs:
 def brain(state: GameState, comps: list[Comp], titles: list[str | None] | None = None) -> InGameBrain:
     champs = {n: Champion(n, 1) for n in ("Zoe", "Jinx", "Vi")}
     return InGameBrain(
-        load_layout((1280, 720)), FakeReader(state, titles), GameConfig(), champs, [],  # type: ignore[arg-type]
+        load_layout((1280, 720)), FakeReader(state, titles), GameConfig(look_around=False), champs, [],  # type: ignore[arg-type]
         orbs=NoOrbs(), planner=CompPlanner(comps), generic_augments=["Commerce Core"],
     )
 

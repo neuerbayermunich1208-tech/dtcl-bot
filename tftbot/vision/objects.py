@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 ORB_TEMPLATES = ("orbs/orb_blue.png", "orbs/orb_gray.png", "orbs/orb_gray_2.png")
 EYE_TEMPLATE = "carousel/eye.png"
+LOW_HALF_EXTRA = 0.04
 
 
 @dataclass(frozen=True)
@@ -95,13 +96,17 @@ class MultiMatcher:
 
 
 class OrbFinder:
-    """Tìm quả cầu đồ rơi (xanh dương, xám) trên bàn cờ."""
+    """Tìm quả cầu đồ rơi (xanh dương, xám, vàng) trên sân."""
 
     def __init__(self, layout: Layout, matcher: MultiMatcher | None = None, threshold: float = 0.58) -> None:
         self.layout = layout
         self.matcher = matcher or MultiMatcher()
         self.threshold = threshold
-        self.templates = [t for t in ORB_TEMPLATES if self.matcher.available(t)]
+        # Mọi ảnh mẫu trong thư mục orbs/ đều được dùng: thêm loại ngọc mới (vàng, tím...) chỉ cần thả ảnh vào đó.
+        folder = Path(self.matcher.root) / "orbs"
+        extra = sorted(f"orbs/{p.name}" for p in folder.glob("*.png")) if folder.is_dir() else []
+        names = list(dict.fromkeys([*ORB_TEMPLATES, *extra]))
+        self.templates = [t for t in names if self.matcher.available(t)]
 
     def find(self, image: np.ndarray) -> list[Found]:
         """Danh sách quả cầu tìm thấy, đã lọc trùng giữa các loại."""
@@ -111,7 +116,9 @@ class OrbFinder:
             return []
         out: list[Found] = []
         for t in self.templates:
-            out += self.matcher.find_all(image, t, roi, self.threshold, self.layout.scale)
+            # mẫu "_low" chỉ là nửa dưới quả cầu (cầu bị khung shop che nửa trên): ít chi tiết hơn nên đòi điểm cao hơn
+            th = self.threshold + (LOW_HALF_EXTRA if t.endswith("_low.png") else 0.0)
+            out += self.matcher.find_all(image, t, roi, th, self.layout.scale)
         return non_max_suppression(out)
 
 

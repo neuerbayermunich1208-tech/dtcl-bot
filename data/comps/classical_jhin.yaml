@@ -13,6 +13,14 @@ units:
   Nasus:    {role: tank, pos: [1, 5]}
   Lucian:   {role: support, pos: [4, 6]}
   Smeech:   {role: support, pos: [2, 4]}
+# Đội hình từng cấp và mốc lên cấp: metatft.com/comps (Classical Thresh, Ranked 19.1b, Bạch Kim trở lên, xem 08/12/2026).
+# bunnymuffins: Nasus cầm đồ tank, Renata đồ mana, Samira giữ đồ Jhin; thêm tướng Classical sớm để mở khóa Thresh.
+boards:
+  4: [Katarina, Nasus, Renata Glasc, Samira]                     # Classical 4
+  5: [Katarina, Nasus, Renata Glasc, Samira, "K'Sante"]          # Classical 4, Bodyguard 2
+  6: [Nasus, Renata Glasc, Samira, Galio, "K'Sante", Thresh]     # Classical 4, Bodyguard 2, Frontman 2
+  7: [Nasus, Renata Glasc, Samira, Galio, "K'Sante", Thresh, Lucian]  # Classical 4, Bodyguard 2, Frontman 2, Jazz 2
+plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-6": 7, "4-2": 8, "5-3": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
 early: [Renata Glasc, Nasus, Lillia, Samira, Katarina, Lucian, Galio]
 components: [bf_sword, sparring_gloves, recurve_bow, chain_vest]
 augments: [Swordsmith, Sword Overflow, "Virtuoso's Circlet", Epic Rolldown, Deadlier Blades, Focused Fire,

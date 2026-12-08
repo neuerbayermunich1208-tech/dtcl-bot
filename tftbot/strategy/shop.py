@@ -6,6 +6,8 @@ M4 sẽ thay phần giữ vàng/roll/lên cấp; M5 lấy danh sách tướng mu
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import logging
 from collections import Counter
 from collections.abc import Collection
@@ -105,6 +107,7 @@ def plan_buys(
     champions: dict[str, Champion],
     roll_done: Collection[str] = (),
     on_board: Collection[str] = (),
+    traits: "TraitTable | None" = None,
 ) -> list[int]:
     """Chọn các ô shop nên mua, theo thứ tự ưu tiên.
 
@@ -118,6 +121,8 @@ def plan_buys(
     - Giữ vàng theo kinh tế (M4): tướng lấp bàn không được làm tụt mốc lãi; tướng muốn mua và
       tướng để lên sao được tụt một mốc (10 vàng). Luôn giữ ít nhất `cfg.reserve_gold`.
     - Hàng chờ chỉ còn 1 ô thì chỉ mua bản thứ 3 (game tự ghép, không tốn ô).
+    - Có bảng hệ (`traits`): trong các tướng lấp, ưu tiên tướng kích thêm hệ với các tướng đang đứng trên bàn
+      (một tướng lấp kích được hệ đáng hơn một tướng lấp đắt hơn một bậc mà đứng lẻ).
     """
     if state.gold is None or not state.shop_open:
         return []
@@ -131,7 +136,12 @@ def plan_buys(
     counts = Counter(roster.owned)
     wanted = set(cfg.wanted)
 
-    def rank(slot: int) -> tuple[int, int] | None:
+    board = [n for n in on_board if n and n != UNKNOWN]
+
+    def gain(name: str) -> float:
+        return traits.gain(board, name) if traits else 0.0
+
+    def rank(slot: int) -> tuple[int, float] | None:
         name = state.shop[slot]
         if not name:
             return None
@@ -140,12 +150,14 @@ def plan_buys(
             return (0, cost)
         if cfg.buy_pairs and counts[name] > 0 and (not wanted or stage <= cfg.pairs_any_until_stage):
             return (1, cost)
-        if cfg.buy_pairs and name in on_board and counts[name] % 3 == 2:
-            return (1, cost)  # tướng lấp trên bàn thiếu 1 bản là lên 2 sao: mua để giữ máu
+        if cfg.buy_pairs and counts[name] % 3 == 2:
+            # đã có 2 bản (trên bàn hay hàng chờ): bản này là lên 2 sao ngay, luôn đáng mua. Trận thử 14: nhiều
+            # lần roll ra bản thứ ba mà bot bỏ qua vì tướng đó không thuộc bài.
+            return (0, cost + 0.5)
         if cfg.fill_board and stage <= cfg.fill_until_stage and units < level + 1 and cost <= cfg.fill_max_cost:
-            return (2, cost)
+            return (2, cost - 2 * gain(name))  # đầu trận: tướng rẻ trước, tướng kích hệ được ưu tiên
         if cfg.fill_board and units < level and cost <= fill_cost_cap(level, cfg.fill_max_cost):
-            return (2, -cost)  # bàn thiếu quân: lấy tướng mạnh nhất mua nổi
+            return (2, -cost - 2 * gain(name))  # bàn thiếu quân: tướng mạnh nhất mua nổi, kích hệ càng tốt
         return None
 
     ranked = sorted((r, i) for i in range(len(state.shop)) if (r := rank(i)) is not None)
@@ -156,10 +168,12 @@ def plan_buys(
         cost = champions[name].cost if name in champions else 99
         if tier == 2 and units >= level + (1 if stage <= cfg.fill_until_stage else 0):
             continue  # các lần mua phía trước đã lấp đủ bàn
-        # thiếu quân trên bàn thì tướng lấp cũng được tụt một mốc lãi: mất máu đắt hơn mất 1 vàng lãi
-        if gold - cost < (keep_core if tier < 2 or units < level else keep):
-            continue
         completes = counts[name] % 3 == 2
+        # bản lên 2 sao không bị mốc lãi chặn (chỉ giữ `reserve_gold`); thiếu quân trên bàn thì tướng lấp cũng
+        # được tụt một mốc lãi: mất máu đắt hơn mất 1 vàng lãi
+        floor = cfg.reserve_gold if completes else keep_core if tier < 2 or units < level else keep
+        if gold - cost < floor:
+            continue
         # Luôn chừa 1 ô trống ở hàng chờ: nếu mua cho đầy thì nhịp sau bot lại bán chính tướng
         # vừa mua (ít bản nhất), thành vòng mua-bán mất vàng.
         if free <= 1 and not completes:

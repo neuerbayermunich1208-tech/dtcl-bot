@@ -188,7 +188,7 @@ def layout():  # type: ignore[no-untyped-def]
 
 def make_brain(layout, states, cfg=None, orbs=None):  # type: ignore[no-untyped-def]
     t = [0.0]
-    brain = InGameBrain(layout, FakeReader(states), cfg or GameConfig(), CHAMPS, [], clock=lambda: t[0],
+    brain = InGameBrain(layout, FakeReader(states), cfg or GameConfig(look_around=False), CHAMPS, [], clock=lambda: t[0],
                         orbs=orbs or NoOrbs())  # type: ignore[arg-type]
     return brain, t
 

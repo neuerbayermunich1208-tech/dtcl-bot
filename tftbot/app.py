@@ -16,7 +16,7 @@ from tftbot.device.runner import CommandError
 from tftbot.utils.config_loader import BotConfig
 from tftbot.utils.logging_setup import save_error_screenshot
 from tftbot.vision.layout import Layout, load_layout
-from tftbot.vision.screen_detector import ScreenDetector
+from tftbot.vision.screen_detector import Screen, ScreenDetector
 
 if TYPE_CHECKING:
     from tftbot.core.brain import InGameBrain
@@ -57,6 +57,11 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
     from tftbot.strategy.items import load_recipes
     from tftbot.vision.item_bench import ItemBenchReader
 
+    from tftbot.strategy.traits import load_traits
+
+    traits = load_traits(cfg.game.traits_file, champions)
+    if traits:
+        log.info("Đã nạp bảng hệ tộc: %d hệ", len(traits.breaks))
     items = load_items(cfg.game.items_file)
     specials = load_yaml(cfg.game.items_file).get("specials") or {}
     brain = InGameBrain(
@@ -69,6 +74,7 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
         ),
         recipes=load_recipes(load_yaml(cfg.game.items_file)),
         name_file=resolve_path("logs/own_name.txt"),
+        traits=traits,
     )
     brain.load_name()
     return brain
@@ -136,7 +142,10 @@ def run_bot(
             if controls.sleep(pause):
                 break
 
-        remaining = cfg.flow.tick_s - (time.monotonic() - tick_start)
+        # Vừa thao tác trong trận (mua, roll, kéo tướng): nhịp kế tiếp tới sớm, không chờ đủ tick_s.
+        busy = ev.action not in ("wait", "none") and ev.screen in (Screen.PLANNING, Screen.COMBAT)
+        tick = min(cfg.flow.tick_s, cfg.flow.busy_tick_s) if busy else cfg.flow.tick_s
+        remaining = tick - (time.monotonic() - tick_start)
         if remaining > 0 and controls.sleep(remaining):
             break
     return "người dùng dừng"

@@ -8,12 +8,17 @@ units:
   Jax:          {role: carry, core: true, pos: [1, 4], items: [Bloodthirster, Spear of Shojin, "Titan's Resolve"]}
   Renata Glasc: {role: carry, core: true, pos: [4, 4], items: ["Archangel's Staff", Blue Buff, Hextech Gunblade]}
   Nasus:        {role: tank, core: true, pos: [1, 3], items: [Ionic Spark, Sunfire Cape, "Warmog's Armor"]}
-  Lillia:       {role: support, pos: [4, 3]}
+  Lillia:       {role: tank, pos: [1, 7]}
   Tibbers:      {role: tank, pos: [1, 5]}
   "K'Sante":    {role: tank, pos: [1, 2]}
   Leona:        {role: tank, pos: [1, 6]}
   Garen:        {role: tank, pos: [2, 4]}
   Vi:           {role: support, pos: [2, 5]}
+# Đội hình theo giai đoạn (cấp N dùng N tướng đầu). Nguồn: bunnymuffins ("level for 6 Bodyguard + Garen"; Renata, Nasus
+# giữ đồ). Tên tướng từng cấp do bot suy từ bảng hệ.
+boards:
+  early: [Jax, Nasus, Renata Glasc, Lillia, Kennen]                   # Bodyguard 4, Classical 2
+  mid:   [Jax, Nasus, Renata Glasc, Lillia, Kennen, "K'Sante", Tibbers]  # Bodyguard 6, Classical 2
 early: [Jax, Renata Glasc, Nasus, Lillia]
 components: [bf_sword, tear, chain_vest, negatron_cloak]
 augments: []

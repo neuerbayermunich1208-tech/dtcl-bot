@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 class Executor(Protocol):
     """Giao diện chung cho bộ thực thi."""
 
-    def tap(self, x: float, y: float, label: str = "", think: bool = False) -> None: ...
+    def tap(self, x: float, y: float, label: str = "", think: bool = False, quick: bool = False) -> None: ...
 
     def drag(self, x1: float, y1: float, x2: float, y2: float, label: str = "") -> None: ...
 
@@ -28,14 +28,17 @@ class AdbExecutor:
         self.client = client
         self.human = human
 
-    def tap(self, x: float, y: float, label: str = "", think: bool = False) -> None:
-        """Chạm điểm (pixel) sau khi lệch ngẫu nhiên."""
+    def tap(self, x: float, y: float, label: str = "", think: bool = False, quick: bool = False) -> None:
+        """Chạm điểm (pixel) sau khi lệch ngẫu nhiên. `quick`: nghỉ ngắn sau khi chạm (bấm mua liền nhau)."""
         if think:
             self.human.think()
         jx, jy = self.human.jitter(x, y)
         log.info("Chạm %s tại %.0f,%.0f", label or "điểm", jx, jy)
         self.client.tap(jx, jy)
-        self.human.after_action()
+        if quick:
+            self.human.quick()
+        else:
+            self.human.after_action()
 
     def drag(self, x1: float, y1: float, x2: float, y2: float, label: str = "") -> None:
         """Kéo thả có lệch ngẫu nhiên ở hai đầu."""
@@ -58,7 +61,7 @@ class DryRunExecutor:
     def __init__(self) -> None:
         self.actions: list[tuple] = []
 
-    def tap(self, x: float, y: float, label: str = "", think: bool = False) -> None:
+    def tap(self, x: float, y: float, label: str = "", think: bool = False, quick: bool = False) -> None:
         """Ghi lại thao tác chạm."""
         log.info("[dry-run] Chạm %s tại %.0f,%.0f", label or "điểm", x, y)
         self.actions.append(("tap", label, round(x), round(y)))

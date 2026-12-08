@@ -13,6 +13,14 @@ units:
   Yorick: {role: tank, pos: [1, 1]}
   Syndra: {role: support, pos: [4, 3]}
   Ziggs:  {role: support, pos: [4, 2]}
+# Đội hình từng cấp và mốc lên cấp: metatft.com/comps (Juggernaut Ashe, Ranked 19.1b, Bạch Kim trở lên, xem 08/12/2026):
+# cấp 4 ở 2-3, cấp 5 ở 3-1, cấp 6 ở 3-2 rồi roll chậm ở cấp 6 tìm Ashe 3 sao, cấp 7 ở 5-1, cấp 8 ở 6-1.
+boards:
+  4: [Taric, Ziggs, Annie, Ashe]                                 # Juggernaut 2, Arcanist 2, Swiftstriker 2
+  5: [Taric, Ziggs, Annie, Ashe, Lulu]                           # thêm Hyperpop 2
+  6: [Taric, Ziggs, Annie, Ashe, Lulu, Syndra]                   # thêm Beach Pop 3, Choreographer 2
+  7: [Taric, Ziggs, Annie, Ashe, Lulu, Syndra, Zac]              # Beach Pop 4 tướng (mốc 3), Juggernaut 3 tướng (mốc 2)
+plan: {level_plan: {"2-3": 4, "3-1": 5, "3-2": 6, "5-1": 7, "6-1": 8, "6-6": 9}, roll_down: {}, slow_roll: {start: "3-2", end: "5-1", keep: 50}}
 early: [Ashe, Ziggs, Kobuko, Renekton, Lulu, Annie]
 components: [bf_sword, tear, chain_vest, sparring_gloves]
 augments: [Death By A Thousand Cuts, Trade Sector, Flowing Tears, Cybernetic Uplink, "Seraphim's Staff",

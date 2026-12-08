@@ -1,0 +1,46 @@
+# Hệ tộc mùa 19 "Prismatic Tour" (patch 19.1b, 12/2026): mốc kích và tướng thuộc hệ.
+# Nguồn: mục Traits của op.gg/tft/set/19, xem ngày 08/12/2026. Hệ chỉ có một tướng (hệ riêng) không ghi ở đây.
+# Bot dùng file này để: (1) biết đội hình đang kích những hệ nào, (2) chọn tướng lấp bàn kích thêm hệ,
+# (3) biết tướng đứng hàng trước hay hàng sau khi bài không ghi vị trí.
+# Đổi mùa hoặc đổi patch: sửa file này, không cần sửa code.
+set: 19
+updated: 2026-12-08
+traits:
+  Arcanist:      {breaks: [2, 4, 6], units: [Annie, Karthus, Mel, Swain, Vladimir, Ziggs, Zoe]}
+  Beach Pop:     {breaks: [3, 5, 7], units: [Ashe, Graves, Renekton, Syndra, Taliyah, Taric, Zac, Zoe]}
+  Bodyguard:     {breaks: [2, 4, 6], units: [Jax, "K'Sante", Kennen, Leona, Lillia, Nasus, Tibbers]}
+  Choreographer: {breaks: [2, 3, 4, 5], units: [Ahri, Garen, Lulu, Nidalee, Rakan, Renata Glasc, Syndra, Viego]}
+  Classical:     {breaks: [2, 4, 6], units: [Jhin, Katarina, Nasus, Renata Glasc, Samira, Thresh, Vladimir]}
+  EDM:           {breaks: [2], units: [Jax, Vi]}
+  Encore:        {breaks: [2, 4], units: [Ezreal, Jhin, Lucian, Neeko, Taliyah, Varus, Yuumi]}
+  Frontman:      {breaks: [2, 4, 6], units: [Elise, Galio, Illaoi, Kobuko, Nunu & Willump, Renekton, Sett, Shyvana, Swain, Thresh]}
+  Gu Feng:       {breaks: [2, 3, 4], units: [Janna, Lee Sin, Wukong, Xayah]}
+  Heartsteel:    {breaks: [3, 5, 7], units: [Alune, Aphelios, Ezreal, "K'Sante", Kayn, Sett, Yone]}  # mốc 1 luôn có, không tính
+  Hitmaker:      {breaks: [2, 4], units: [Jinx, Lucian, Miss Fortune, Senna, Tristana, Xayah]}
+  Hyperpop:      {breaks: [2, 3, 4, 5], units: [Kobuko, Lulu, Teemo, Tristana, Ziggs]}
+  Illbeats:      {breaks: [2, 3, 4], units: [Braum, Draven, Illaoi, Yuumi]}
+  Ionic Spark:   {breaks: [3, 5, 7, 10], units: [Annie, Aurora, Briar, Elise, Gwen, Jinx, Lux, Shyvana, Tibbers, Yunara]}
+  Jazz:          {breaks: [2, 3, 4], units: [Bard, Galio, Lucian, Smeech]}
+  Juggernaut:    {breaks: [2, 4, 6], units: [Annie, Braum, Ekko, Gragas, Olaf, Taric, Vi, Yorick, Zac]}
+  K/DA:          {breaks: [3, 5, 7, 10, 13, 15, 21], by_stars: true, units: [Ahri, Akali, Evelynn, Gragas, "Kai'Sa", Leona, Lillia, Neeko]}
+  Manager:       {breaks: [2, 3, 4], units: [Alune, Dr. Mundo, Leona]}
+  Pentakill:     {breaks: [3, 5, 7], units: [Gnar, Karthus, Kayle, Mordekaiser, Olaf, Viego, Yorick]}
+  Prodigy:       {breaks: [2, 3, 4, 5], units: [Alune, Ekko, Janna, Lux, Malzahar, Neeko]}
+  R&B:           {breaks: [2], units: [Mel, Rell]}
+  Renegade:      {breaks: [2, 3, 4, 5], units: [Aurora, Evelynn, Graves, Pyke, Qiyana, Samira]}
+  Rock:          {breaks: [3, 4, 5, 7], units: [Camille, Locke, Olaf, Pyke, Swain, Varus, Vayne]}
+  Slayer:        {breaks: [2, 4, 6], units: [Briar, Camille, Katarina, Kayn, Smeech, Viego, Yasuo, Yone]}
+  Swiftstriker:  {breaks: [2, 3, 4, 5], units: [Ashe, Bard, Jax, Kayle, Locke, Yunara, Zeri, Ziggs]}
+  Trickshot:     {breaks: [2, 3, 4], units: [Draven, Gnar, "Kai'Sa", Samira, Twisted Fate, Vayne]}
+  True Damage:   {breaks: [3, 5], units: [Akali, Ekko, Kennen, Qiyana, Senna, Yasuo]}
+
+# Hàng đứng khi bài không ghi vị trí riêng cho tướng:
+#   front = hàng đầu (đỡ đòn), melee = cận chiến gây sát thương (hàng đầu, lệch sang cánh), back = hàng sau (đánh xa).
+# Mặc định suy từ hệ: tướng thuộc `front_traits` đứng hàng đầu, thuộc `melee_traits` là cận chiến, còn lại hàng sau.
+# `lines` ghi đè cho từng tướng (suy luận từ vai trò của tướng; thấy sai trong game thì sửa ở đây).
+front_traits: [Frontman, Bodyguard, Juggernaut]
+melee_traits: [Slayer]
+lines:
+  front: [Garen, Alistar, Dr. Mundo, Amumu, Mordekaiser, Rell, Baron Nashor, Wukong, Lee Sin, Leona]
+  melee: [Qiyana, Evelynn, Akali, Pyke, Graves, Locke, Gwen]
+  back:  []

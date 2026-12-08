@@ -110,9 +110,11 @@ item_bench:
 # Thông báo giữa màn hình (đo trên ảnh thật trận 11: "You can't exceed the maximum team size...")
 toast: [0.19, 0.655, 0.62, 0.075]
 sell_drop: [0.955, 0.89]
+# Chạm vào đây để hạ bảng shop (bảng shop che nửa trên sân): nền sân bên phải bàn cờ, không có tướng hay nút nào.
+look_tap: [0.84, 0.62]
 
 # Vùng tìm quả cầu đồ rơi trên bàn cờ (bỏ cột bệ đồ bên trái).
-orb_roi: [0.26, 0.12, 0.56, 0.70]
+orb_roi: [0.165, 0.10, 0.69, 0.74]   # nới sang hai bên: ngọc hay rơi sát mép trái sân (ảnh thật 2-5, 3-1)
 # Vùng tìm tướng ở vòng đi chợ.
 carousel_roi: [0.18, 0.05, 0.64, 0.75]
 

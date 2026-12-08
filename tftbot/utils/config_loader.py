@@ -54,6 +54,7 @@ class HumanConfig(_Strict):
     """Hành vi giống người: độ trễ và lệch tọa độ."""
 
     action_delay_ms: tuple[int, int] = (180, 450)
+    quick_delay_ms: tuple[int, int] = (70, 160)   # giữa các lần bấm mua liền nhau (thấy tướng đúng bài là mua ngay)
     tap_jitter_px: int = Field(4, ge=0, le=30)
     think_delay_ms: tuple[int, int] = (600, 1500)
 
@@ -70,6 +71,7 @@ class FlowConfig(_Strict):
     """Nhịp vòng lặp và thời gian chờ tối đa (giây) cho từng màn hình."""
 
     tick_s: float = Field(1.0, gt=0)
+    busy_tick_s: float = Field(0.45, gt=0)   # nhịp ngắn ngay sau khi vừa thao tác trong trận (mua, roll, kéo tướng)
     timeouts_s: dict[str, float] = Field(
         default_factory=lambda: {
             "lobby": 30, "mode_pick": 20, "mode_select": 30, "accept": 20, "post_game": 30, "game_over": 60, "popup": 20,
@@ -196,6 +198,7 @@ class GameConfig(_Strict):
     wanted: list[str] = Field(default_factory=list)  # tên tướng luôn ưu tiên mua (cộng với tướng của bài đang theo)
     use_comps: bool = True                # M5: tự chọn đội hình meta trong comps_dir và mua theo bài
     comps_dir: str = "data/comps"
+    traits_file: str = "data/traits.yaml"  # bảng hệ tộc: mốc kích, tướng thuộc hệ, hàng đứng trước/sau
     comp: str | None = None               # đội hình người chơi chọn (khóa file hoặc tên); None/"auto" = bot tự chọn theo trận
     augments_file: str = "data/augments.yaml"
     buy_pairs: bool = True                # mua thêm tướng đã có để lên sao
@@ -214,6 +217,7 @@ class GameConfig(_Strict):
     carousel: bool = True
     orb_interval_s: float = Field(1.5, gt=0)
     open_shop_interval_s: float = Field(4.0, gt=0)
+    look_around: bool = True              # mỗi vòng hạ shop một lần để nhìn cả sân (cầu rơi sau bảng shop, bảng máu)
     economy: EconomyConfig = Field(default_factory=EconomyConfig)
 
 

@@ -89,6 +89,15 @@ def _norm_player(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.replace("l", "i"))
 
 
+def same_crop(a: np.ndarray, b: np.ndarray) -> bool:
+    """Hai vùng ảnh coi như giống hệt: cùng kích thước và gần như không điểm ảnh nào lệch đáng kể.
+    Ngưỡng chặt (0,2% điểm ảnh) để một chữ số đổi cũng bị coi là khác."""
+    if a.shape != b.shape:
+        return False
+    diff = cv2.absdiff(a, b)
+    return int(np.count_nonzero(diff > 24)) <= a.size * 0.002
+
+
 class GameReader:
     """Đọc `GameState` từ ảnh màn hình."""
 
@@ -97,6 +106,9 @@ class GameReader:
         self.ocr = ocr
         self.champions = champions
         self._missing: set[str] = set()
+        # Đệm theo ảnh: vùng nào (ô tên shop, vàng, cấp, vòng) giống hệt lần đọc trước thì dùng lại kết quả,
+        # không OCR lại. Trận thử 14: mỗi nhịp mất 2–3,5 giây, gần hết là OCR lại những vùng không đổi.
+        self._cache: dict[str, tuple[np.ndarray, object]] = {}
 
     def _crop(self, image: np.ndarray, key: str) -> np.ndarray | None:
         try:
@@ -108,25 +120,55 @@ class GameReader:
             return None
         return prepare_crop(rect.crop(image))
 
+    def _cached(self, key: str, crop: np.ndarray, compute: Callable[[], T]) -> T:
+        """Kết quả của `compute` cho vùng `key`; vùng ảnh giống hệt lần trước thì trả lại kết quả cũ."""
+        hit = self._cache.get(key)
+        if hit is not None and same_crop(hit[0], crop):
+            return hit[1]  # type: ignore[return-value]
+        value = compute()
+        self._cache[key] = (crop, value)
+        return value
+
     def _value(self, image: np.ndarray, key: str, parse: Callable[[list[str]], T | None]) -> T | None:
         """Đọc nhanh kiểu một dòng; không ra kết quả hợp lệ thì đọc lại kỹ (có dò vùng chữ)."""
         crop = self._crop(image, key)
         if crop is None:
             return None
-        value = parse([t.text for t in self.ocr.read_line(crop)])
-        if value is None:
-            value = parse([t.text for t in self.ocr.read(crop)])
-        return value
+
+        def compute() -> T | None:
+            value = parse([t.text for t in self.ocr.read_line(crop)])
+            if value is None:
+                value = parse([t.text for t in self.ocr.read(crop)])
+            return value
+
+        return self._cached(key, crop, compute)
 
     def read_shop(self, image: np.ndarray) -> list[str | None]:
-        """Tên tướng ở 5 ô shop (None = ô trống hoặc không đọc được)."""
+        """Tên tướng ở 5 ô shop (None = ô trống hoặc không đọc được).
+
+        Tên nằm ở 5 ô cố định nên chỉ cần nhận chữ một dòng (nhanh, ~20 ms/ô). Bước đọc kỹ có dò vùng chữ
+        (~0,7 giây/ô) chỉ dùng khi ô có chữ giống một cái tên mà chưa khớp tướng nào; ô trống (vừa mua xong) thì
+        không đọc kỹ. Ô nào ảnh không đổi so với nhịp trước thì dùng lại kết quả."""
         crops = [self._crop(image, f"shop.names.{i}") for i in range(5)]
-        names = [self._name([t.text for t in self.ocr.read_line(c)]) if c is not None else None for c in crops]
+        quick: list[tuple[str | None, bool]] = []  # (tên, có chữ giống tên mà chưa khớp)
+        for i, c in enumerate(crops):
+            if c is None:
+                quick.append((None, False))
+                continue
+
+            def line(c: np.ndarray = c) -> tuple[str | None, bool]:
+                texts = [t.text for t in self.ocr.read_line(c)]
+                name = self._name(texts)
+                wordy = any(sum(ch.isalpha() for ch in t) >= 3 for t in texts)
+                return name, name is None and wordy
+
+            quick.append(self._cached(f"shop.line.{i}", c, line))
+        names = [q[0] for q in quick]
         if not any(names):
             return names  # shop đóng: không đọc kỹ lại cho đỡ tốn thời gian
         for i, c in enumerate(crops):
-            if names[i] is None and c is not None:
-                names[i] = self._name([t.text for t in self.ocr.read(c)])
+            if names[i] is None and c is not None and quick[i][1]:
+                names[i] = self._cached(f"shop.full.{i}", c, lambda c=c: self._name([t.text for t in self.ocr.read(c)]))
         return names
 
     def read_augments(self, image: np.ndarray, known: list[str]) -> list[str | None]:
@@ -289,7 +331,6 @@ class GameReader:
         """Đọc mọi chỉ số có vùng trong layout."""
         st = GameState()
         st.gold = self._value(image, "ocr_regions.gold", lambda t: parse_int(t, 0, 999))
-        st.level = self._value(image, "ocr_regions.level", lambda t: parse_int(t, 1, 11))
         st.xp = self._value(image, "ocr_regions.xp", parse_xp)
         if st.xp and st.xp[1] > 100:
             # Bài kiểm tra đọc màn hình: 6/36 đọc thành 6/136 (dấu / dính thành số 1). Không cấp nào cần hơn
@@ -298,9 +339,12 @@ class GameReader:
             fixed = int(tail) if tail.isdigit() else 0
             st.xp = (st.xp[0], fixed) if fixed in XP_NEED_TO_LEVEL and st.xp[0] <= fixed else None
         # Số cấp nhỏ, OCR hay đọc nhầm (thấy thật: cấp 7 đọc thành 1). Số XP cần để lên cấp thì
-        # rõ hơn và ứng với đúng một cấp, nên ưu tiên suy cấp từ đó.
+        # rõ hơn và ứng với đúng một cấp, nên ưu tiên suy cấp từ đó; khi đó khỏi đọc ô cấp (ô này nhỏ, hay phải
+        # đọc kỹ lại, tốn ~0,7 giây mỗi nhịp).
         if st.xp and st.xp[1] in XP_NEED_TO_LEVEL:
             st.level = XP_NEED_TO_LEVEL[st.xp[1]]
+        else:
+            st.level = self._value(image, "ocr_regions.level", lambda t: parse_int(t, 1, 11))
         st.round = self._value(image, "ocr_regions.round", parse_round)
         if with_shop:
             st.shop = self.read_shop(image)

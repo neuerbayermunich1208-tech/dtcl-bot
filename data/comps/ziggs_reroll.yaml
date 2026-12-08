@@ -13,6 +13,11 @@ units:
   Garen:     {role: tank, pos: [1, 6]}
   Swain:     {role: tank, pos: [1, 5]}
   Teemo:     {role: carry, pos: [4, 7]}
+# Đội hình theo giai đoạn (cấp N dùng N tướng đầu). Nguồn: TFTAcademy/bunnymuffins ("luôn đặt tối đa số tướng Hyperpop",
+# chơi quanh Ziggs 2 sao + Kobuko). Tên tướng từng cấp do bot suy từ bảng hệ.
+boards:
+  early: [Ziggs, Kobuko, Lulu, Tristana, Elise]                       # Hyperpop 4, Frontman 2
+  mid:   [Ziggs, Kobuko, Lulu, Tristana, Seraphine, Swain, Garen]     # Hyperpop 4, Arcanist 2, Frontman 2, Choreographer 2
 early: [Ziggs, Kobuko, Lulu, Tristana, Seraphine]
 components: [chain_vest, recurve_bow, rod, sparring_gloves]
 augments: [Glitterbomb, Caster Apprentice, Prismatic Ticket, Staffsmith, Solo Plate, Early Learnings, No Scout No Pivot]
