@@ -173,7 +173,8 @@ $("score").onclick = async () => {
   if (!d.ok) { $("card-note").textContent = d.error; return; }
   $("steps").innerHTML = d.steps.map(s => `<div class="step ${s.ok === true ? "ok" : s.ok === false ? "no" : "na"}">${s.step}. ${esc(STEPS[s.step - 1])}<small>${s.ok === true ? "Đạt" : s.ok === false ? "Chưa đạt" : "Chưa đủ dữ liệu"}</small></div>`).join("");
   $("card").style.display = "block"; $("card").textContent = d.text;
-  $("card-note").textContent = `Đạt ${d.passed}/9 bước. Đọc từ ${d.log}.`;
+  $("card-note").textContent = `Đạt ${d.passed}/9 bước, trận tới vòng ${d.round}. Đọc từ ${d.log}.`
+    + (d.short ? " Trận này dừng sớm (chưa tới giai đoạn 4) nên điểm thấp là do chưa chơi xong, không phải bot chấm sai." : "");
 };
 fetch("/api/comps").then(r => r.json()).then(drawComps);
 poll(); setInterval(poll, 1000);

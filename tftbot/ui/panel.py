@@ -199,7 +199,13 @@ class Panel:
         if card is None:
             return {"ok": False, "error": "Chưa có trận nào trong log để chấm"}
         steps = [{"step": s, "ok": card.step_ok(s)} for s in range(1, 10)]
-        return {"ok": True, "text": card.render(), "passed": card.steps_passed, "steps": steps, "log": path.name}  # type: ignore[union-attr]
+        rnd = card.last_round
+        return {
+            "ok": True, "text": card.render(), "passed": card.steps_passed, "steps": steps,
+            "log": path.name,  # type: ignore[union-attr]
+            "round": f"{rnd[0]}-{rnd[1]}" if rnd else "?",
+            "short": rnd is None or rnd < (4, 1),  # trận dừng trước giai đoạn 4: nhiều mục chưa đủ dữ liệu để chấm
+        }
 
 
 def make_handler(panel: Panel) -> type[BaseHTTPRequestHandler]:
