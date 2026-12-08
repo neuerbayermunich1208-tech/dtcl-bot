@@ -13,7 +13,7 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | Mốc | Nội dung | Trạng thái |
 | --- | --- | --- |
 | M1 | Kết nối ADB, chụp màn hình, tool calibrate | xong |
-| M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | chưa |
+| M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | đang làm (code xong, chờ ảnh mẫu) |
 | M3 | OCR vàng/cấp/máu/shop, mua bán tướng cơ bản | chưa |
 | M4 | Kinh tế, lên cấp, roll, ghép sao | chưa |
 | M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | chưa |
@@ -88,6 +88,46 @@ python -m tftbot calibrate --image screenshots/lobby.png
 Góc trên trái cửa sổ hiện tọa độ chuột theo pixel và theo tỉ lệ. Vùng đã khai báo vẽ màu xanh, điểm màu đỏ.
 Khi gắn template với `t`, vùng tìm kiếm được nới rộng thêm 50% mỗi phía để chịu lệch vài pixel.
 
+## M2: tự vào trận, chấp nhận, chơi lại
+
+### 1. Ghi ảnh màn hình trong lúc bạn chơi tay
+
+```powershell
+python -m tftbot record --instance 0 --interval 2 --minutes 45
+```
+
+Lệnh này chỉ chụp, không bấm gì. Ảnh giống ảnh trước bị bỏ qua. Ảnh lưu ở `recordings/<ngày_giờ>/`.
+Chơi một trận thường từ sảnh đến khi hết trận, rồi bấm Ctrl+C.
+
+### 2. Cắt ảnh mẫu và khai báo nút
+
+Mở từng ảnh bằng `python -m tftbot calibrate --image <ảnh>`:
+- phím `t` để cắt dấu hiệu nhận ra màn hình, gắn vào `screens.<tên>` (vd. `screens.accept`);
+- phím `p` để lấy điểm bấm, đặt tên `buttons.<tên>` (vd. `buttons.accept`).
+
+Tên màn hình và nút hợp lệ được liệt kê ở đầu `config/layouts/layout_1280x720.yaml`.
+
+### 3. Kiểm tra nhận diện
+
+```powershell
+python -m tftbot detect --image recordings\20261208_1130\*.png   # từng ảnh nhận ra màn hình nào
+python -m tftbot detect --instance 0                              # màn hình hiện tại
+```
+
+### 4. Chạy
+
+```powershell
+python -m tftbot run --instance 0 --dry-run    # chỉ nhận diện và ghi log, không bấm
+python -m tftbot run --instance 0 --games 1    # chơi thật 1 trận
+```
+
+- **F8**: tạm dừng / chạy tiếp. **F9**: dừng hẳn. (Cần thư viện `keyboard`; nếu phím không ăn,
+  chạy cửa sổ dòng lệnh bằng quyền Administrator, hoặc dùng Ctrl+C.)
+- Ở M2, trong trận bot chỉ đứng chờ và chọn lõi ở giữa; mua bán tướng có từ M3.
+- Bot tự bấm lại khi màn hình không đổi, tự đóng popup/bấm Back khi kẹt, và dừng kèm ảnh lỗi
+  trong `logs/instance0/` nếu vẫn kẹt.
+- Giới hạn số trận, thời gian chạy, nghỉ giữa trận, độ trễ và độ lệch chạm: xem `config/bot.yaml`.
+
 ## Ảnh màn hình cần chuẩn bị cho M2
 
 Chụp bằng `python -m tftbot screenshot` hoặc phím `o` trong calibrate, ở 1280x720:
@@ -114,6 +154,15 @@ tftbot/device/adb_client.py      chụp màn hình, tap, swipe, kéo thả có g
 tftbot/device/capture.py         giải mã screencap raw/PNG
 tftbot/device/connect.py         ghép cấu hình → instance → AdbClient
 tftbot/vision/layout.py          đổi tỉ lệ % sang pixel, kiểm tra layout
+tftbot/vision/matcher.py         khớp ảnh mẫu đa tỉ lệ
+tftbot/vision/screen_detector.py nhận ra màn hình từ luật trong layout
+tftbot/core/state.py             state machine điều hướng, timeout, retry, thoát kẹt
+tftbot/core/executor.py          thao tác thật qua ADB hoặc dry-run
+tftbot/core/humanizer.py         độ trễ và lệch tọa độ ngẫu nhiên
+tftbot/core/controls.py          phím tắt F8/F9
+tftbot/core/session.py           giới hạn số trận, thời gian, nghỉ giữa trận
+tftbot/app.py                    vòng lặp chạy bot
+tftbot/tools/recorder.py         ghi ảnh màn hình định kỳ
 tftbot/tools/calibrate.py        tool calibrate (cửa sổ OpenCV)
 tftbot/tools/layout_editor.py    logic lưu layout/cắt template (có test)
 tftbot/utils/                    nạp cấu hình (pydantic), logging

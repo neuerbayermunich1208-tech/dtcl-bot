@@ -1,0 +1,84 @@
+"""Vòng lặp chạy bot cho một máy giả lập."""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from tftbot.core.controls import Controls
+from tftbot.core.executor import AdbExecutor, DryRunExecutor, Executor
+from tftbot.core.humanizer import Humanizer
+from tftbot.core.session import Session
+from tftbot.core.state import GameFlow, StuckError
+from tftbot.device.adb_client import AdbClient
+from tftbot.device.runner import CommandError
+from tftbot.utils.config_loader import BotConfig
+from tftbot.utils.logging_setup import save_error_screenshot
+from tftbot.vision.layout import load_layout
+from tftbot.vision.screen_detector import ScreenDetector
+
+log = logging.getLogger(__name__)
+
+
+def run_bot(
+    cfg: BotConfig,
+    client: AdbClient,
+    controls: Controls,
+    log_dir,  # type: ignore[no-untyped-def]
+    dry_run: bool = False,
+) -> str:
+    """Chạy đến khi hết phiên, bị dừng, hoặc kẹt. Trả về lý do dừng."""
+    first = client.screenshot()
+    size = (first.shape[1], first.shape[0])
+    layout = load_layout(size, cfg.layout)
+    detector = ScreenDetector(layout)
+    if not detector.rules:
+        log.warning("Layout chưa khai báo màn hình nào (mục screens); bot sẽ chỉ chờ. Hãy calibrate trước.")
+    executor: Executor = DryRunExecutor() if dry_run else AdbExecutor(client, Humanizer(cfg.human, layout.scale))
+    session = Session(cfg.session)
+    pending_break = {"value": False}
+
+    def game_done() -> None:
+        session.finish_game()
+        log.info("Đã xong %d/%d trận", session.games_finished, cfg.session.max_games)
+        pending_break["value"] = True
+
+    flow = GameFlow(detector, layout, executor, cfg.flow, on_game_finished=game_done)
+    log.info("Bắt đầu %s (màn hình %dx%d)", "chạy thử (dry-run)" if dry_run else "chạy", *size)
+
+    while not controls.stopped:
+        controls.wait_if_paused()
+        if controls.stopped:
+            break
+        tick_start = time.monotonic()
+        try:
+            img = client.screenshot()
+        except CommandError as exc:
+            log.error("Chụp màn hình lỗi: %s", exc)
+            if controls.sleep(5):
+                break
+            continue
+        try:
+            ev = flow.step(img)
+        except StuckError as exc:
+            log.error("%s", exc)
+            if cfg.logging.screenshot_on_error:
+                save_error_screenshot(img, log_dir, "stuck")
+            return f"kẹt: {exc}"
+        if ev.action != "wait":
+            log.debug("%s -> %s %s", ev.screen.value, ev.action, ev.detail)
+
+        if pending_break["value"]:
+            pending_break["value"] = False
+            reason = session.should_stop()
+            if reason:
+                return reason
+            pause = session.break_seconds()
+            log.info("Nghỉ %.0f giây trước trận kế tiếp", pause)
+            if controls.sleep(pause):
+                break
+
+        remaining = cfg.flow.tick_s - (time.monotonic() - tick_start)
+        if remaining > 0 and controls.sleep(remaining):
+            break
+    return "người dùng dừng"

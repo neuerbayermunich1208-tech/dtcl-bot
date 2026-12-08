@@ -9,6 +9,9 @@ Ví dụ:
     python -m tftbot drag --instance 0 300 500 600 400 --ms 500
     python -m tftbot calibrate --image lobby.png
     python -m tftbot record --instance 0 --interval 2
+    python -m tftbot detect --image recordings/*/*.png
+    python -m tftbot run --instance 0 --dry-run
+    python -m tftbot run --instance 0 --games 1
 """
 
 from __future__ import annotations
@@ -97,6 +100,49 @@ def cmd_record(cfg: BotConfig, args: argparse.Namespace) -> None:
     record(client, out, args.interval, args.minutes, args.threshold)
 
 
+def cmd_run(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Chạy bot (M2: tự vào trận, chấp nhận, chơi lại)."""
+    from tftbot.app import run_bot
+    from tftbot.core.controls import Controls
+
+    if args.games:
+        cfg.session.max_games = args.games
+    client = _client(cfg, args.instance)
+    log_dir = setup_logging(cfg.logging.level, cfg.logging.dir, f"instance{args.instance}")
+    controls = Controls()
+    controls.install_hotkeys(cfg.hotkeys.pause, cfg.hotkeys.stop)
+    try:
+        reason = run_bot(cfg, client, controls, log_dir, dry_run=args.dry_run)
+    except KeyboardInterrupt:
+        reason = "Ctrl+C"
+    finally:
+        controls.remove_hotkeys()
+    print(f"Bot dừng: {reason}")
+
+
+def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In màn hình nhận ra được từ một ảnh hoặc từ thiết bị (để kiểm tra ảnh mẫu)."""
+    import cv2
+
+    from tftbot.vision.layout import load_layout
+    from tftbot.vision.screen_detector import ScreenDetector
+
+    images = []
+    if args.image:
+        for path in args.image:
+            img = cv2.imread(path)
+            if img is None:
+                raise CommandError(f"Không đọc được ảnh {path}")
+            images.append((path, img))
+    else:
+        images.append(("thiết bị", _client(cfg, args.instance).screenshot()))
+    for name, img in images:
+        layout = load_layout((img.shape[1], img.shape[0]), cfg.layout)
+        det = ScreenDetector(layout).detect(img)
+        scores = ", ".join(f"{k}={v:.2f}" for k, v in sorted(det.scores.items(), key=lambda kv: -kv[1]))
+        print(f"{name}: {det.screen.value} ({det.score:.2f}) | {scores}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tạo bộ phân tích tham số dòng lệnh."""
     p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer/MuMu")
@@ -137,6 +183,17 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--threshold", type=float, default=0.03, help="Bỏ ảnh khác ảnh trước ít hơn mức này (0–1)")
     r.add_argument("--out", default="recordings")
     r.set_defaults(func=cmd_record)
+
+    rn = sub.add_parser("run", help="Chạy bot")
+    rn.add_argument("--instance", type=int, default=0)
+    rn.add_argument("--dry-run", action="store_true", help="Chỉ nhận diện và ghi log, không bấm gì")
+    rn.add_argument("--games", type=int, default=None, help="Số trận tối đa (ghi đè bot.yaml)")
+    rn.set_defaults(func=cmd_run)
+
+    dt = sub.add_parser("detect", help="Xem bot nhận ra màn hình nào")
+    dt.add_argument("--instance", type=int, default=0)
+    dt.add_argument("--image", nargs="*", help="Một hoặc nhiều ảnh; bỏ trống thì chụp từ thiết bị")
+    dt.set_defaults(func=cmd_detect)
 
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)
