@@ -281,3 +281,40 @@ def test_carousel_prefers_components_of_comp() -> None:
     belt = ItemInfo("giants_belt", "Belt", "", 1)
     gloves = ItemInfo("sparring_gloves", "Gloves", "", 6)
     assert b._carousel_priority(gloves) < b._carousel_priority(belt)
+
+
+# ---- sao ------------------------------------------------------------------------------------
+
+def test_star_tags_on_real_screens() -> None:
+    from tftbot.vision.game_reader import GameReader
+    from tftbot.vision.objects import star_of_tag
+
+    assert star_of_tag(cv2.imread("assets/templates/stars/star1.png")) == 1
+    assert star_of_tag(cv2.imread("assets/templates/stars/star2.png")) == 2
+    reader = GameReader(load_layout((1280, 720)), None, {})  # type: ignore[arg-type]
+    bench, board = reader.read_stars(cv2.imread("tests/fixtures/screens/planning_2.png"))
+    assert bench == [None, 1, 2, None, None, 1, None, None, None]
+    _, board = reader.read_stars(cv2.imread("tests/fixtures/screens/combat_3.png"))
+    assert sorted(u.stars for u in board) == [1, 1, 1, 1, 1, 2]
+
+
+def test_bar_maps_to_hex_below_it() -> None:
+    b = brain(st(), [carry_comp()])
+    assert b._bar_hex((382, 502)) == (3, 0)
+    assert b._bar_hex((632, 402)) == (2, 3)
+    assert b._bar_hex((100, 100)) is None
+
+
+def test_brain_swaps_two_star_onto_board() -> None:
+    from tftbot.vision.objects import UnitBar
+
+    s = st(round=(3, 2), level=2, board_units=2, bench=[True] + [False] * 8,
+           bench_stars=[2] + [None] * 8,
+           board_bars=[UnitBar((382, 502), 1), UnitBar((482, 503), 1)])
+    b = brain(s, [carry_comp()])
+    b.roster.bench[0] = "Zoe"
+    b.board_names[(3, 0)] = "Vi"   # tướng chính của bài: không bị thay bằng tướng ngoài bài
+    b.board_names[(3, 1)] = "Annie"
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "swap:0->3,1"
+    assert b.board_names[(3, 1)] == "Zoe" and b.roster.bench[0] == "Annie"

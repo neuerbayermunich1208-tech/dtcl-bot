@@ -171,6 +171,47 @@ def green_bars(image: np.ndarray, band: Rect, min_width: int = 25) -> list[tuple
     return _bars(cv2.inRange(hsv, (45, 150, 150), (75, 255, 255)), band, min_width)
 
 
+@dataclass(frozen=True)
+class UnitBar:
+    """Thanh máu xanh của một tướng phe mình và số sao đọc từ thẻ bên trái thanh."""
+
+    center: tuple[int, int]
+    stars: int | None  # 1, 2, 3; None nếu không đọc được thẻ
+
+
+def star_of_tag(tag: np.ndarray) -> int | None:
+    """Số sao từ thẻ "<|" bên trái thanh máu: đồng = 1, bạc = 2, vàng = 3 (đo ở 1280x720, notes_m5.md)."""
+    if tag.size == 0:
+        return None
+    hsv = cv2.cvtColor(tag, cv2.COLOR_BGR2HSV)
+    warm = (hsv[..., 1] > 90) & (hsv[..., 2] > 110) & (hsv[..., 0] >= 5) & (hsv[..., 0] <= 35)
+    min_px = max(8, tag.shape[0] * tag.shape[1] // 5)
+    if int(warm.sum()) >= min_px:
+        return 1 if float(np.median(hsv[..., 0][warm])) <= 18 else 3
+    bright = (hsv[..., 1] < 90) & (hsv[..., 2] > 150)
+    pale = tag[..., 0].astype(int) >= tag[..., 2].astype(int)  # bạc ngả xanh nhạt: B >= R
+    return 2 if int((bright & pale).sum()) >= min_px else None
+
+
+def own_units(image: np.ndarray, band: Rect, scale: float = 1.0) -> list[UnitBar]:
+    """Mọi thanh máu xanh trong dải, kèm số sao. Thẻ sao nằm ngay trái mép thanh, hơi lệch xuống."""
+    hsv = cv2.cvtColor(band.crop(image), cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (45, 150, 150), (75, 255, 255))
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask)
+    out: list[UnitBar] = []
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if w < 25 * scale or h > 14 or area < w * 2:
+            continue
+        left, cy = band.x + int(x), band.y + int(cents[i][1])
+        tag = image[
+            max(0, cy - round(2 * scale)): cy + round(11 * scale),
+            max(0, left - round(17 * scale)): left - round(1 * scale),
+        ]
+        out.append(UnitBar((int(band.x + cents[i][0]), cy), star_of_tag(tag)))
+    return out
+
+
 def red_bars(image: np.ndarray, band: Rect, min_width: int = 12) -> list[tuple[int, int]]:
     """Tâm các thanh máu đỏ (quân địch hoặc quái) trong một dải ảnh.
 

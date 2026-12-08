@@ -16,7 +16,7 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
 | M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | xong |
 | M4 | Kinh tế, lên cấp, roll, ghép sao | xong |
-| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | đang làm: đội hình, lõi, nhật ký, ghép đồ, xếp vị trí xong; còn đọc sao |
+| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | code xong, đang chạy thử ở Normal |
 | M6 | Đa instance, GUI | chưa |
 
 ## Cài đặt (Windows)
@@ -226,7 +226,10 @@ lên tướng đó. Kéo mà mảnh không rời bệ thì ngừng ghép tới v
 
 **Đi chợ.** Mảnh đồ trong `components` của bài được ưu tiên trước bảng `priority` chung.
 
-**Còn làm:** đọc sao để đổi tướng 2 sao lên bàn (đã có ảnh mẫu 1 và 2 sao).
+**Sao và đổi tướng** (`game.swap_upgrades`). Bot đọc thẻ màu bên trái thanh máu: đồng là 1 sao, bạc là 2 sao,
+vàng là 3 sao (3 sao chưa thấy trong trận thử). Khi bàn đã đủ người mà hàng chờ có tướng 2 sao, bot kéo tướng đó
+đè lên tướng 1 sao yếu nhất trên bàn để hai tướng đổi chỗ: ưu tiên thay tướng ngoài bài. Bot không thay tướng
+chính của bài bằng tướng ngoài bài, và không thay tướng đang cầm đồ.
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 

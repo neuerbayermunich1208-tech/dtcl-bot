@@ -104,6 +104,8 @@ class InGameBrain:
     _item_half: tuple[str, str, tuple[int, int], str] | None = None  # (tướng, đồ, ô, mảnh còn thiếu)
     _pending_item: tuple[str, int, bool] | None = None  # (mảnh vừa kéo, số mảnh đó lúc kéo, là mảnh thứ 2)
     _items_blocked_round: tuple[int, int] | None = None
+    _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
+    _swap_round: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if self.orbs is None:
@@ -166,6 +168,7 @@ class InGameBrain:
         self._item_half = None
         self._pending_item = None
         self._items_blocked_round = None
+        self._swapped.clear()
         self._active_key = None
         self.active = self.cfg
         self._last_round = None
@@ -261,6 +264,9 @@ class InGameBrain:
             return self._buy(buys[0], st, executor)
 
         if planning and self.cfg.place_units and (act := self._place(st, executor)):
+            return act
+
+        if planning and self.cfg.swap_upgrades and (act := self._upgrade(st, executor)):
             return act
 
         if planning and self.cfg.combine_items and (act := self._items(st, image, executor)):
@@ -495,6 +501,67 @@ class InGameBrain:
             pos = (1, 4) if role == "tank" else (4, 4)
         r0, c0 = pos[0] - 1, pos[1] - 1
         return min(free, key=lambda h: (abs(h[0] - r0) * 2 + abs(h[1] - c0), free.index(h)))
+
+    def _bar_hex(self, center: tuple[int, int]) -> tuple[int, int] | None:
+        """Ô bàn cờ của tướng có thanh máu ở `center`: ô gần nhất nằm dưới thanh 10–75 px (ở 1280 rộng)."""
+        hexes = self.layout.raw("board.hexes")
+        k = self.layout.scale
+        best: tuple[float, tuple[int, int]] | None = None
+        for r, row in enumerate(hexes):
+            for c, p in enumerate(row):
+                x, y = self.layout.ratio_to_point(p)
+                dy = y - center[1]
+                if not 10 * k <= dy <= 75 * k:
+                    continue
+                d = abs(x - center[0])
+                if d <= 45 * k and (best is None or d < best[0]):
+                    best = (d, (r, c))
+        return best[1] if best else None
+
+    def _upgrade(self, st: GameState, executor: Executor) -> str | None:
+        """Bàn đã đủ người mà hàng chờ có tướng 2 sao: đổi chỗ với tướng 1 sao yếu nhất trên bàn."""
+        level = st.level or 0
+        if not st.bench_stars or not st.board_bars or max(st.board_units, self._board_est) < level:
+            return None
+        if st.round != self._swap_round:
+            self._swap_round, self._swapped = st.round, set()
+        comp = self.comp
+        core = set(comp.core) if comp else set()
+        in_comp = set(comp.units) if comp else set()
+        cands = [i for i, n in enumerate(st.bench_stars) if n and n >= 2 and self.roster.bench[i] is not None]
+        if not cands:
+            return None
+        # tướng của bài trước
+        cands.sort(key=lambda i: (self.roster.bench[i] not in in_comp, -(st.bench_stars[i] or 0)))
+        slot = cands[0]
+        incoming = self.roster.bench[slot]
+        targets = []
+        for bar in st.board_bars:
+            if bar.stars != 1:
+                continue
+            hex_ = self._bar_hex(bar.center)
+            if hex_ is None or hex_ in self._swapped:
+                continue
+            name = self.board_names.get(hex_)
+            if name in core and incoming not in in_comp:
+                continue  # không thay tướng chính của bài bằng tướng ngoài bài
+            if self.given.get(name or "", []):
+                continue  # tướng đang cầm đồ hoàn chỉnh: giữ lại
+            targets.append(((name in in_comp, name in core), hex_, name))
+        if not targets:
+            return None
+        targets.sort(key=lambda t: t[0])
+        _, hex_, out_name = targets[0]
+        src = self.layout.ratio_to_point(self.layout.raw("bench.slots")[slot])
+        dst = self.layout.ratio_to_point(self.layout.raw("board.hexes")[hex_[0]][hex_[1]])
+        executor.drag(*src, *dst, f"đổi {incoming} 2 sao lên bàn thay {out_name or 'tướng 1 sao'}")
+        explain.info(
+            "[%s] Đưa %s 2 sao lên bàn, cho %s 1 sao xuống hàng chờ", st.round_text, incoming, out_name or "tướng chưa rõ"
+        )
+        self._swapped.add(hex_)
+        self.board_names[hex_] = incoming or "?"
+        self.roster.bench[slot] = out_name or "?"
+        return f"swap:{slot}->{hex_[0]},{hex_[1]}"
 
     def _items(self, st: GameState, image: np.ndarray, executor: Executor) -> str | None:
         """Ghép đồ cho tướng của bài: kéo lần lượt 2 mảnh lên cùng một tướng, kiểm tra mảnh đã rời bệ."""

@@ -20,7 +20,7 @@ import numpy as np
 
 from tftbot.utils.config_loader import load_yaml
 from tftbot.vision.layout import Layout
-from tftbot.vision.objects import green_bars, red_bars
+from tftbot.vision.objects import UnitBar, green_bars, own_units, red_bars
 from tftbot.vision.ocr import OcrEngine, match_name, parse_int, parse_round, parse_xp, prepare_crop
 
 log = logging.getLogger(__name__)
@@ -59,6 +59,8 @@ class GameState:
     bench: list[bool] = field(default_factory=list)  # True = ô hàng chờ có tướng
     board_units: int = 0
     enemies: int = 0  # số thanh máu đỏ trên bàn cờ: > 0 nghĩa là đang giao tranh hoặc có quái
+    bench_stars: list[int | None] = field(default_factory=list)  # M5: số sao từng ô hàng chờ (None = trống/không rõ)
+    board_bars: list[UnitBar] = field(default_factory=list)  # M5: thanh máu + sao của tướng trên bàn
 
     @property
     def round_text(self) -> str:
@@ -157,6 +159,23 @@ class GameReader:
         half = (slots[1][0] - slots[0][0]) / 2 if len(slots) > 1 else 40
         return [any(abs(bx - sx) <= half for bx, _ in bars) for sx, _ in slots]
 
+    def read_stars(self, image: np.ndarray) -> tuple[list[int | None], list[UnitBar]]:
+        """(Số sao từng ô hàng chờ, các tướng trên bàn kèm sao) qua thẻ màu cạnh thanh máu."""
+        try:
+            bench_band = self.layout.rect("bench.bar_band")
+            board_band = self.layout.rect("board.bar_band")
+            slots = [self.layout.ratio_to_point(p) for p in self.layout.raw("bench.slots")]
+        except KeyError:
+            return [], []
+        s = self.layout.scale
+        half = (slots[1][0] - slots[0][0]) / 2 if len(slots) > 1 else 40
+        bench_units = own_units(image, bench_band, s)
+        stars: list[int | None] = []
+        for sx, _ in slots:
+            near = [u for u in bench_units if abs(u.center[0] - sx) <= half]
+            stars.append(near[0].stars if near else None)
+        return stars, own_units(image, board_band, s)
+
     def count_board(self, image: np.ndarray) -> tuple[int, int]:
         """(Số tướng phe mình, số quân địch/quái) trên bàn cờ, đếm qua thanh máu."""
         try:
@@ -242,4 +261,5 @@ class GameReader:
             st.shop_open = any(st.shop)
         st.bench = self.read_bench(image)
         st.board_units, st.enemies = self.count_board(image)
+        st.bench_stars, st.board_bars = self.read_stars(image)
         return st  # máu đọc riêng bằng read_hp (chậm ~1 giây nên bộ não chỉ đọc thưa)
