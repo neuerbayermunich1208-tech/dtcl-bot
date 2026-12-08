@@ -139,3 +139,16 @@ def test_no_escape_when_planning_lasts_long():
     ev = step(flow, Screen.PLANNING)
     assert not ev.action.startswith("escape")
     assert ex.actions == []
+
+
+def test_never_back_in_game():
+    """Trong trận, Back mở bảng Cài đặt có nút đầu hàng: thoát kẹt chỉ được bấm X."""
+    layout = Layout({"buttons": {**LAYOUT.data["buttons"], "close_popup_ingame": [0.85, 0.19]}}, (1280, 720))
+    flow, ex, clock, _ = _flow(layout=layout)
+    step(flow, Screen.LOADING)
+    step(flow, Screen.UNKNOWN)
+    for _ in range(4):
+        clock.t += 1000
+        ev = step(flow, Screen.UNKNOWN)
+        assert ev.action == "escape:close_popup"
+    assert all(a[0] != "back" for a in ex.actions)

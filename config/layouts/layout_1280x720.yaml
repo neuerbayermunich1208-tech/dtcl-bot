@@ -14,7 +14,9 @@ match_threshold: 0.82
 # Tên hợp lệ: lobby, mode_pick (bảng thẻ chế độ), mode_select (phòng chờ có nút START), queue, accept, loading, carousel, planning, combat,
 #             augment, game_over, post_game, popup.
 screens:
-  popup: {template: screens/popup_settings.png, roi: [0.0, 0.0667, 0.3531, 0.1583], priority: 40}
+  popup: {template: [{template: screens/popup_settings.png, roi: [0.0, 0.0667, 0.3531, 0.1583]}, {template: 
+          screens/popup_settings_ingame.png, roi: [0.0328, 0.1167, 0.3375, 0.1417]}], roi: [0.0, 0.0667, 0.3703, 0.1917],
+    priority: 40}
   augment: {template: screens/augment_title.png, roi: [0.3125, 0.0306, 0.375, 0.1667], priority: 30}
   game_over: {template: screens/game_over_exit.png, roi: [0.3711, 0.5389, 0.2578, 0.1167], priority: 30}
   accept: {template: screens/accept_button.png, roi: [0.3344, 0.6917, 0.3328, 0.1667], priority: 30}
@@ -48,6 +50,7 @@ buttons:
   close_popup: [0.891, 0.144]
   reroll: [0.945, 0.7]
   buy_xp: [0.055, 0.889]
+  close_popup_ingame: [0.846, 0.185]
 
 # Vùng đọc OCR (M3). Tên dự kiến: gold, level, xp, hp, round.
 ocr_regions: {}

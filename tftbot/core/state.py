@@ -129,6 +129,12 @@ class GameFlow:
             raise StuckError(f"Kẹt ở màn hình {screen.value}: {reason}")
         self.entered_at = self.clock()
         self.retries = 0
+        # Trong trận, nút Back mở bảng Cài đặt có nút ĐẦU HÀNG, nên chỉ bấm X đóng popup.
+        if self.in_game:
+            pt = self._point("buttons.close_popup_ingame")
+            if pt:
+                self.executor.tap(*pt, label="đóng popup trong trận")
+            return self._event(screen, "escape:close_popup", reason)
         pt = self._point("buttons.close_popup") if self.escapes % 2 == 1 else None
         if pt:
             self.executor.tap(*pt, label="đóng popup")
@@ -170,6 +176,8 @@ class GameFlow:
 
         if screen in NAV_BUTTONS:
             key = NAV_BUTTONS[screen]
+            if screen is Screen.POPUP and self.in_game:
+                key = "buttons.close_popup_ingame"  # bảng Cài đặt trong trận có nút X ở chỗ khác
             if self.last_action_at == 0.0:
                 return self._tap_key(screen, key)
             retry_after = self._timeout(screen) / (self.cfg.max_retries + 1)
