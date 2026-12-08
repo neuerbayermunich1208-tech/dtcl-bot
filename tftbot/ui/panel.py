@@ -87,6 +87,7 @@ class BotProcess:
     events: deque = field(default_factory=lambda: deque(maxlen=MAX_EVENTS))  # dòng giải thích: bot làm gì, vì sao
     tail: deque = field(default_factory=lambda: deque(maxlen=12))            # mấy dòng cuối bot in ra (để thấy lỗi)
     exit_code: int | None = None
+    stop_reason: str = ""   # dòng "Bot dừng: ..." cuối cùng (vd. game đang ở chế độ Xếp hạng)
     _stopping: bool = False      # người dùng bấm Dừng: mã thoát khác 0 lúc đó không phải lỗi
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -106,6 +107,7 @@ class BotProcess:
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
         with self._lock:
             self.comp, self.started_at, self.exit_code, self._stopping = comp, time.time(), None, False
+            self.stop_reason = ""
             self.status, self.comp_name, self.screen, self.games = {}, "", "", 0
             self.shop, self.board, self.bench = [], [], []
             self.events.clear()
@@ -143,6 +145,8 @@ class BotProcess:
             return
         with self._lock:
             self.tail.append(line)
+            if line.startswith("Bot dừng:"):
+                self.stop_reason = line.split(":", 1)[1].strip()
             if m := STATE.search(line):
                 keys = ("round", "gold", "level", "hp", "board", "enemies", "bench", "bench_size")
                 new = dict(zip(keys, m.groups()))
@@ -174,7 +178,7 @@ class BotProcess:
                 "running": self.running, "comp": self.comp, "comp_name": self.comp_name, "screen": self.screen,
                 "games": self.games, "status": dict(self.status), "events": list(self.events),
                 "shop": list(self.shop), "board": list(self.board), "bench": list(self.bench),
-                "tail": list(self.tail), "exit_code": self.exit_code,
+                "tail": list(self.tail), "exit_code": self.exit_code, "stop_reason": self.stop_reason,
                 "seconds": int(time.time() - self.started_at) if self.running else 0,
             }
 

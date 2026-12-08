@@ -10,7 +10,7 @@ from tftbot.core.controls import Controls
 from tftbot.core.executor import AdbExecutor, DryRunExecutor, Executor
 from tftbot.core.humanizer import Humanizer
 from tftbot.core.session import Session
-from tftbot.core.state import GameFlow, InGameHandler, StuckError, idle_in_game
+from tftbot.core.state import GameFlow, InGameHandler, ModeRefused, StuckError, idle_in_game
 from tftbot.device.adb_client import AdbClient
 from tftbot.device.runner import CommandError
 from tftbot.utils.config_loader import BotConfig
@@ -80,6 +80,29 @@ def make_brain(cfg: BotConfig, layout: Layout) -> InGameBrain | None:
     return brain
 
 
+def make_mode_reader(layout: Layout, brain: InGameBrain | None):  # type: ignore[no-untyped-def]
+    """Hàm đọc chữ chế độ chơi (NORMAL/RANKED) cho chốt chặn chỉ chơi Normal. Luôn có: không có OCR thì đọc ra
+    chuỗi rỗng, chốt chặn coi là chưa rõ chế độ và dừng bot chứ không bấm tìm trận."""
+    if brain is not None:
+        return brain.reader.read_mode
+    cache: dict[str, object] = {}
+
+    def read(image):  # type: ignore[no-untyped-def]
+        if "reader" not in cache:  # nạp OCR lần đầu cần tới (chỉ ở màn chọn chế độ/hàng chờ/hết trận)
+            from tftbot.vision.game_reader import GameReader
+            from tftbot.vision.ocr import RapidOcrEngine
+
+            try:
+                cache["reader"] = GameReader(layout, RapidOcrEngine(), {})
+            except RuntimeError as exc:
+                log.error("%s: không đọc được chế độ chơi", exc)
+                cache["reader"] = None
+        reader = cache["reader"]
+        return reader.read_mode(image) if reader is not None else ""  # type: ignore[attr-defined]
+
+    return read
+
+
 def run_bot(
     cfg: BotConfig,
     client: AdbClient,
@@ -107,7 +130,8 @@ def run_bot(
         log.info("Đã xong %d/%d trận", session.games_finished, cfg.session.max_games)
         pending_break["value"] = True
 
-    flow = GameFlow(detector, layout, executor, cfg.flow, in_game_handler=handler, on_game_finished=game_done)
+    flow = GameFlow(detector, layout, executor, cfg.flow, in_game_handler=handler, on_game_finished=game_done,
+                    mode_reader=make_mode_reader(layout, brain))
     log.info("Bắt đầu %s (màn hình %dx%d)", "chạy thử (dry-run)" if dry_run else "chạy", *size)
 
     while not controls.stopped:
@@ -124,6 +148,9 @@ def run_bot(
             continue
         try:
             ev = flow.step(img)
+        except ModeRefused as exc:
+            logging.getLogger("tftbot.explain").warning("%s", exc)
+            return f"không phải trận Normal: {exc}"
         except StuckError as exc:
             log.error("%s", exc)
             if cfg.logging.screenshot_on_error:

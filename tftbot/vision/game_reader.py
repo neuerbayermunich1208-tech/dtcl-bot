@@ -162,6 +162,14 @@ class GameReader:
 
         return self._cached(key, crop, compute)
 
+    def read_mode(self, image: np.ndarray) -> str:
+        """Chữ chế độ chơi ở góc trên trái (NORMAL, RANKED...). Chuỗi rỗng nếu không đọc được."""
+        crop = self._crop(image, "ocr_regions.mode_label")
+        if crop is None:
+            return ""
+        texts = [t.text for t in self.ocr.read_line(crop)] or [t.text for t in self.ocr.read(crop)]
+        return " ".join(texts).strip()
+
     def read_shop(self, image: np.ndarray) -> list[str | None]:
         """Tên tướng ở 5 ô shop (None = ô trống hoặc không đọc được).
 

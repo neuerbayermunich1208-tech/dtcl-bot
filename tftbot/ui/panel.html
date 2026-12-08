@@ -183,6 +183,9 @@ function show(s) {
   pill.className = "pill" + (s.running ? " on" : crashed ? " err" : "");
   $("elapsed").textContent = s.running ? `${Math.floor(s.seconds / 60)} phút ${s.seconds % 60} giây` : "";
   $("start").disabled = s.running; $("stop").disabled = !s.running;
+  const ranked = !s.running && /Normal|Xếp hạng/.test(s.stop_reason || "");
+  if (!s.running && s.stop_reason) $("msg").textContent = "Bot dừng: " + s.stop_reason;
+  if (ranked) pill.textContent = "Dừng: không phải trận Normal";
   const st = s.status || {}, v = x => (x === undefined || x === "None" || x === "?") ? "–" : x;
   $("s-round").textContent = v(st.round); $("s-gold").textContent = v(st.gold); $("s-level").textContent = v(st.level);
   $("s-hp").textContent = v(st.hp); $("hp-tile").classList.toggle("low", Number(st.hp) > 0 && Number(st.hp) <= 30);

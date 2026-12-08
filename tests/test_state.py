@@ -152,3 +152,58 @@ def test_never_back_in_game():
         ev = step(flow, Screen.UNKNOWN)
         assert ev.action == "escape:close_popup"
     assert all(a[0] != "back" for a in ex.actions)
+
+
+# ---- chỉ chơi Normal -------------------------------------------------------------------
+
+def test_classify_mode_text() -> None:
+    from tftbot.core.state import classify_mode
+
+    assert classify_mode("NORMAL") == "normal"
+    assert classify_mode("NORMAI") == "normal"          # OCR đọc nhầm một chữ
+    assert classify_mode("Thường") == "normal"
+    assert classify_mode("RANKED") == "ranked"
+    assert classify_mode("Xếp Hạng") == "ranked"
+    assert classify_mode("") == "unknown"
+    assert classify_mode("DOUBLE UP") == "unknown"
+
+
+def test_ranked_mode_stops_before_find_match_accept_and_play_again() -> None:
+    from tftbot.core.state import ModeRefused
+
+    for screen in (Screen.MODE_SELECT, Screen.QUEUE, Screen.ACCEPT, Screen.POST_GAME):
+        flow, ex, clock, _ = _flow()
+        flow.mode_reader = lambda img: "RANKED"
+        with pytest.raises(ModeRefused, match="Xếp hạng"):
+            step(flow, screen)
+        assert not ex.actions                            # không bấm gì cả
+
+
+def test_normal_mode_is_played_and_unreadable_mode_stops_after_a_few_tries() -> None:
+    from tftbot.core.state import ModeRefused
+
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: "NORMAL"
+    assert step(flow, Screen.MODE_SELECT).action == "tap:buttons.find_match"
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: ""
+    for _ in range(5):
+        assert step(flow, Screen.ACCEPT).action == "wait"
+    with pytest.raises(ModeRefused, match="Không đọc được"):
+        step(flow, Screen.ACCEPT)
+    assert not ex.actions
+
+
+def test_mode_label_read_on_real_screens() -> None:
+    pytest.importorskip("rapidocr")
+    import cv2
+
+    from tftbot.core.state import classify_mode
+    from tftbot.vision.game_reader import GameReader
+    from tftbot.vision.layout import load_layout
+    from tftbot.vision.ocr import RapidOcrEngine
+
+    reader = GameReader(load_layout((1280, 720)), RapidOcrEngine(), {})
+    for name in ("mode_select_1", "queue_1", "accept_1", "post_game_1"):
+        img = cv2.imread(f"tests/fixtures/screens/{name}.png")
+        assert classify_mode(reader.read_mode(img)) == "normal", name

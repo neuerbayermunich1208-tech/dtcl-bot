@@ -11,8 +11,11 @@ Từ M3, các màn hình trong trận (chuẩn bị, chọn lõi...) sẽ chuy�
 
 from __future__ import annotations
 
+import difflib
 import logging
+import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -41,6 +44,28 @@ SELF_ADVANCING = {Screen.CAROUSEL, Screen.PLANNING, Screen.COMBAT}
 
 class StuckError(RuntimeError):
     """Bot kẹt ở một màn hình không thoát ra được."""
+
+
+class ModeRefused(RuntimeError):
+    """Trận không phải chế độ Thường (Normal): bot không tìm trận, không chấp nhận trận, không chơi lại."""
+
+
+# Màn hình có chữ chế độ chơi ở góc trên trái: chỉ bấm tiếp khi đọc ra NORMAL.
+MODE_GUARDED = {Screen.MODE_SELECT, Screen.QUEUE, Screen.ACCEPT, Screen.POST_GAME}
+MODE_UNKNOWN_LIMIT = 6  # đọc không ra chế độ bấy nhiêu nhịp liền thì dừng hẳn (không đoán)
+
+
+def classify_mode(text: str) -> str:
+    """'normal', 'ranked' hoặc 'unknown' từ chữ chế độ đọc được (tiếng Anh hoặc tiếng Việt)."""
+    t = unicodedata.normalize("NFD", text.lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn").replace("đ", "d")
+    letters = re.sub(r"[^a-z ]", "", t)
+    if "rank" in letters or "xep hang" in letters or "xephang" in letters.replace(" ", ""):
+        return "ranked"
+    words = letters.split() or [letters]
+    if any(difflib.SequenceMatcher(None, w, "normal").ratio() >= 0.8 for w in words) or "thuong" in letters:
+        return "normal"
+    return "unknown"
 
 
 @dataclass
@@ -84,6 +109,8 @@ class GameFlow:
     cfg: FlowConfig
     in_game_handler: InGameHandler = idle_in_game
     on_game_finished: Callable[[], None] | None = None
+    # Đọc chữ chế độ chơi trên ảnh (NORMAL/RANKED). Có thì bot chỉ tìm/chấp nhận/chơi lại trận Thường.
+    mode_reader: Callable[[np.ndarray], str] | None = None
     clock: Callable[[], float] = time.monotonic
 
     current: Screen = Screen.UNKNOWN
@@ -94,6 +121,7 @@ class GameFlow:
     in_game: bool = False
     history: list[FlowEvent] = field(default_factory=list)
     _missing_logged: set[str] = field(default_factory=set)
+    _mode_unknown: int = 0
 
     def __post_init__(self) -> None:
         self.entered_at = self.clock()
@@ -149,6 +177,27 @@ class GameFlow:
         self.executor.back()
         return self._event(screen, "escape:back", reason)
 
+    def _mode_ok(self, screen: Screen, image: np.ndarray) -> bool:
+        """Chỉ chơi chế độ Thường. Xếp hạng thì dừng hẳn: bot không được làm hỏng trận xếp hạng của người thật."""
+        assert self.mode_reader is not None
+        text = self.mode_reader(image)
+        mode = classify_mode(text)
+        if mode == "normal":
+            self._mode_unknown = 0
+            return True
+        if mode == "ranked":
+            raise ModeRefused(
+                f"Game đang ở chế độ Xếp hạng ('{text}', màn hình {screen.value}): bot chỉ chơi Normal nên đã dừng, "
+                "không bấm tìm trận/chấp nhận/chơi lại. Đổi sang Normal ở sảnh rồi bấm Bắt đầu lại."
+            )
+        self._mode_unknown += 1
+        if self._mode_unknown >= MODE_UNKNOWN_LIMIT:
+            raise ModeRefused(
+                f"Không đọc được chế độ chơi ở màn hình {screen.value} (đọc ra '{text}'): bot dừng cho chắc. "
+                "Kiểm tra sảnh đang ở Normal rồi bấm Bắt đầu lại."
+            )
+        return False
+
     # ---- vòng chính ---------------------------------------------------------
 
     def _enter(self, screen: Screen) -> None:
@@ -180,6 +229,9 @@ class GameFlow:
             if stayed >= self._timeout(screen):
                 return self._escape(screen, f"không nhận ra màn hình {stayed:.0f}s")
             return self._event(screen, "wait")
+
+        if screen in MODE_GUARDED and self.mode_reader is not None and not self._mode_ok(screen, image):
+            return self._event(screen, "wait", "chưa đọc ra chế độ chơi")
 
         if screen in NAV_BUTTONS:
             key = NAV_BUTTONS[screen]

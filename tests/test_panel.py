@@ -125,7 +125,7 @@ def test_champion_pictures_are_served_only_from_the_icon_folder(panel, tmp_path)
     p.icon_dir = tmp_path
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 20
     (tmp_path / "K'Sante.png").write_bytes(png)
-    (tmp_path / "ghi chu.txt").write_text("không phải ảnh")
+    (tmp_path / "ghi chu.txt").write_text("không phải ảnh", encoding="utf-8")
     champs = call(url + "/api/comps")[1]["champs"]  # type: ignore[index]
     assert champs["K'Sante"] == {"cost": 3, "slug": "ksante", "icon": True} and champs["Ahri"]["icon"] is False
     with urllib.request.urlopen(url + "/champ/ksante.png", timeout=5) as r:
