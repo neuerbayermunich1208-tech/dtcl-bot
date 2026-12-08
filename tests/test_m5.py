@@ -671,19 +671,21 @@ def test_orb_skipped_after_many_taps() -> None:
         def find(self, image: np.ndarray) -> list:
             return [Found("o", 0.9, Rect(600, 300, 20, 20))]
 
-    b = brain(st(round=(2, 1), board_units=5, level=3, gold=0), [])
+    b = brain(st(round=(2, 1), board_units=5, level=3, gold=0, shop_open=False), [])
     b.orbs = Orbs()  # type: ignore[assignment]
     t = [0.0]
     b.clock = lambda: t[0]
     acts = []
-    for _ in range(6):
-        t[0] += 2
-        acts.append(b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout))
+    for _ in range(12):
+        t[0] += 5
+        acts.append(b(Screen.COMBAT, BLANK, DryRunExecutor(), b.layout))
     assert acts.count("pickup_orb") == 4
+    assert max(b._orb_taps.values()) == 4
 
 
 def test_orb_tap_limit_survives_unread_round_and_next_round() -> None:
-    """Trận thử 13: số vòng đọc chập chờn làm bộ đếm bị xóa, bot bấm mãi một quả cầu không tới được."""
+    """Trận thử 13: số vòng đọc chập chờn làm bộ đếm bị xóa, bot bấm mãi một quả cầu không tới được.
+    (Đo lúc giao tranh ở sân nhà: lúc chuẩn bị còn giới hạn ORB_HOLD_S giây giữ shop đóng mỗi vòng.)"""
     from tftbot.vision.objects import Found, Rect
 
     class Orbs:
@@ -696,16 +698,16 @@ def test_orb_tap_limit_survives_unread_round_and_next_round() -> None:
     b.clock = lambda: t[0]
     acts = []
     for i in range(12):
-        t[0] += 2
+        t[0] += 5
         rnd = None if i % 2 else (2, 1)  # vòng đọc được, không đọc được, xen kẽ
-        b.reader.state = st(round=rnd, board_units=5, level=3, gold=0)  # type: ignore[attr-defined]
-        acts.append(b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout))
+        b.reader.state = st(round=rnd, board_units=5, level=3, gold=0, shop_open=False)  # type: ignore[attr-defined]
+        acts.append(b(Screen.COMBAT, BLANK, DryRunExecutor(), b.layout))
     assert acts.count("pickup_orb") == 4
     # sang vòng mới quả cầu vẫn nằm đó: bỏ hẳn, không bấm lại
-    b.reader.state = st(round=(2, 2), board_units=5, level=3, gold=0)  # type: ignore[attr-defined]
+    b.reader.state = st(round=(2, 2), board_units=5, level=3, gold=0, shop_open=False)  # type: ignore[attr-defined]
     for _ in range(4):
-        t[0] += 2
-        assert b(Screen.PLANNING, BLANK, DryRunExecutor(), b.layout) != "pickup_orb"
+        t[0] += 5
+        assert b(Screen.COMBAT, BLANK, DryRunExecutor(), b.layout) != "pickup_orb"
     b.reset()
     assert not b._orb_dead and not b._orb_taps
 

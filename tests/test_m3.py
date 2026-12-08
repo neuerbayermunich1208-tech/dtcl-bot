@@ -284,9 +284,10 @@ def test_brain_picks_up_orbs_with_cooldown(layout) -> None:  # type: ignore[no-u
     ex = DryRunExecutor()
     img0 = np.zeros((720, 1280, 3), np.uint8)
     assert brain(Screen.COMBAT, img0, ex, layout) == "pickup_orb"
-    assert brain(Screen.COMBAT, img0, ex, layout) == "wait"
+    assert brain.next_tick_s == brain.cfg.orb_tick_s                       # đang nhặt: nhịp nhanh
+    assert brain(Screen.COMBAT, img0, ex, layout) == "orb_watch"            # linh thú đang chạy: chỉ nhìn
     t[0] = 5
-    assert brain(Screen.COMBAT, img0, ex, layout) == "pickup_orb"
+    assert brain(Screen.COMBAT, img0, ex, layout) == "pickup_orb"           # quá thời gian chạy mà còn: bấm lại
 
 
 def test_brain_disabled_only_picks_augment(layout) -> None:  # type: ignore[no-untyped-def]

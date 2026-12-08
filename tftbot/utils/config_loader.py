@@ -218,7 +218,8 @@ class GameConfig(_Strict):
     combine_items: bool = True            # M5: ghép đồ cho tướng của bài theo kế hoạch đồ
     pickup_orbs: bool = True
     carousel: bool = True
-    orb_interval_s: float = Field(1.5, gt=0)
+    orb_interval_s: float = Field(1.5, gt=0)   # thấy cầu mới thì bắt đầu lượt nhặt cách lượt trước ít nhất bấy nhiêu giây
+    orb_tick_s: float = Field(0.3, gt=0)       # trong lượt nhặt cầu: nhịp chụp và dò cầu (không đọc chữ)
     open_shop_interval_s: float = Field(4.0, gt=0)
     look_around: bool = True              # mỗi vòng hạ shop một lần để nhìn cả sân (cầu rơi sau bảng shop, bảng máu)
     economy: EconomyConfig = Field(default_factory=EconomyConfig)

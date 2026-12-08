@@ -169,3 +169,14 @@ def test_board_count_uses_bot_book_when_bars_undercount() -> None:
     for rnd in ("4-1", "4-2", "4-3", "4-5", "4-6"):
         lines.append(state(rnd, 30, 7, 5) + " | sổ bàn 7")  # thanh máu đếm 5, sổ ghi 7
     assert by_name(score_game(lines))["Bàn đủ quân theo cấp"].ok is True
+
+
+def test_orb_pickup_speed_is_reported_outside_the_nine_steps() -> None:
+    lines = good_game()
+    assert "Nhặt cầu nhanh" not in by_name(score_game(lines))      # trận không có cầu: không chấm
+    lines += [E + "[2-1] Nhặt hết cầu sau 3.2 giây (3 quả)", E + "[3-7] Nhặt hết cầu sau 4.0 giây (2 quả)"]
+    c = by_name(score_game(lines))["Nhặt cầu nhanh"]
+    assert c.ok is True and c.step == 0 and "trung vị 4.0 giây" in c.detail
+    lines += [E + "[4-7] Dừng nhặt cầu sau 8.1 giây, đã nhặt 1 quả, còn 2 quả"] * 3
+    assert by_name(score_game(lines))["Nhặt cầu nhanh"].ok is False
+    assert score_game(lines).steps_passed == score_game(good_game()).steps_passed

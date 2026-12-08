@@ -160,6 +160,8 @@ def score_game(lines: list[str]) -> Scorecard:
     roll_open = False          # vừa roll, chưa mua gì từ shop đó
     rolls_with_buy = 0
     missed_up = missed_poor = 0
+    orb_sweeps: list[float] = []   # giây cho mỗi lượt nhặt hết cầu
+    orb_left = 0                   # lượt nhặt dừng giữa chừng vẫn còn cầu
     new_log = False            # log của bản có ghi hệ/vị trí/bỏ lỡ bản lên sao (từ 84f3bac)
     for line in lines:
         if ": Chạm " in line or ": Kéo " in line:
@@ -210,6 +212,10 @@ def score_game(lines: list[str]) -> Scorecard:
             comp_buys += "của bài" in line
             rolls_with_buy += roll_open
             roll_open = False
+        elif m := re.search(r"Nhặt hết cầu sau ([\d.,]+) giây", line):
+            orb_sweeps.append(float(m.group(1).replace(",", ".")))
+        elif re.search(r"Dừng nhặt cầu sau .*, còn \d+ quả", line):
+            orb_left += 1
         elif "Bỏ lỡ bản lên sao" in line:
             new_log = True
             if "thiếu vàng" in line:
@@ -300,6 +306,15 @@ def score_game(lines: list[str]) -> Scorecard:
                   f"{missed_up} lần thấy bản thứ 3 trong shop, đủ vàng mà không mua; {missed_poor} lần vì thiếu vàng", 1))
     else:
         add(Check("Không bỏ lỡ bản lên sao", None, "log chưa có dòng 'Bỏ lỡ bản lên sao' (bản cũ)", 1))
+
+    # ---- ngoài 9 bước: nhặt cầu ----
+    if orb_sweeps or orb_left:
+        om = sorted(orb_sweeps)[len(orb_sweeps) // 2] if orb_sweeps else None
+        add(Check(
+            "Nhặt cầu nhanh", om is not None and om <= 6.0 and orb_left <= 2,
+            (f"{len(orb_sweeps)} lượt nhặt hết cầu, trung vị {om:.1f} giây" if om is not None else "không lượt nào nhặt hết")
+            + (f"; {orb_left} lượt dừng khi còn cầu" if orb_left else ""), 0,
+        ))
 
     # ---- 2. Bán ----
     add(Check("Không bán tướng chưa rõ tên", sold_unknown <= 2, f"bán '?' {sold_unknown} lần trên {sold} lần bán", 2))

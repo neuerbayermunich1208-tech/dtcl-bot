@@ -147,6 +147,11 @@ def run_bot(
         tick = min(cfg.flow.tick_s, cfg.flow.busy_tick_s) if busy else cfg.flow.tick_s
         if ev.action == "roll":
             tick = min(tick, cfg.flow.roll_tick_s)
+        # Đang nhặt cầu (hoặc vừa nhặt xong, cần mở shop lại): nhịp nhanh, bộ não chỉ dò cầu chứ không đọc chữ.
+        fast = getattr(brain, "next_tick_s", None)
+        if fast is not None:
+            tick = min(tick, fast)
+            brain.next_tick_s = None  # type: ignore[union-attr]
         remaining = tick - (time.monotonic() - tick_start)
         if remaining > 0 and controls.sleep(remaining):
             break

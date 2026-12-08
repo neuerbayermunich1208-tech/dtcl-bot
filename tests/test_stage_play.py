@@ -321,11 +321,68 @@ def test_orbs_rotate_instead_of_tapping_one_forever() -> None:
     b.orbs = Orbs((600, 400), (800, 420))  # type: ignore[assignment]
     ex = DryRunExecutor()
     for _ in range(14):
-        step(b, ex)
+        step(b, ex, dt=5.0, screen=Screen.COMBAT)  # quả nào cũng không nhặt được (linh thú không tới)
     taps = [a[2:] for a in ex.actions if a[0] == "tap" and "nhặt quả cầu" in a[1]]
-    # mỗi quả 2 lần liền rồi sang quả khác, không quả nào bị bỏ đói
-    assert taps[:6] == [(600, 400), (600, 400), (800, 420), (800, 420), (600, 400), (600, 400)]
-    assert taps.count((600, 400)) == 4 and taps.count((800, 420)) == 4    # tối đa 4 lần mỗi quả mỗi vòng
+    # bấm luân phiên, không quả nào bị bỏ đói; tối đa 4 lần mỗi quả mỗi vòng
+    assert taps[:4] == [(600, 400), (800, 420), (600, 400), (800, 420)]
+    assert taps.count((600, 400)) == 4 and taps.count((800, 420)) == 4
+
+
+def test_orbs_chained_fast_without_reading_text() -> None:
+    """Trận thử 16: giữa hai lần bấm cầu cách 1,6–7 giây. Nhặt xong quả này là bấm quả kế ngay, nhịp nhanh chỉ dò
+    cầu (không đọc vàng/cấp/shop), hết cầu thì ghi thời gian và mở shop lại ngay."""
+    s = st(gold=0, level=3, round=(2, 1), board_units=3, shop_open=False)
+    b = brain(s, pickup_orbs=True, orb_tick_s=0.3)
+    orbs = Orbs((400, 500), (700, 450), (900, 300))
+    b.orbs = orbs  # type: ignore[assignment]
+    b.own_name, b._hp_ok_at = "Me", 100.0
+    reads = []
+    real_read = b.reader.read
+    b.reader.read = lambda img, *a, **k: reads.append(1) or real_read(img, *a, **k)  # type: ignore[method-assign]
+    b._last_open_shop = 101.0  # vừa hạ shop nhìn quanh sân
+    ex = DryRunExecutor()
+    assert step(b, ex) == "pickup_orb"
+    first = ex.actions[-1][2:]
+    assert first == (400, 500)                              # gần góc dưới trái (chỗ linh thú) nhất
+    assert b.next_tick_s == 0.3
+    n = len(reads)
+    assert step(b, ex, dt=0.3) == "orb_watch"               # đang chạy tới: không bấm chỗ khác
+    assert len(reads) == n                                  # nhịp nhanh không đọc chữ
+    orbs.centers.remove((400, 500))                         # nhặt được
+    assert step(b, ex, dt=0.3) == "pickup_orb"
+    assert ex.actions[-1][2:] == (700, 450)                 # bấm ngay quả kế, gần nhất
+    orbs.centers.remove((700, 450))
+    assert step(b, ex, dt=0.3) == "pickup_orb"
+    assert ex.actions[-1][2:] == (900, 300)
+    orbs.centers.clear()
+    b._last_open_shop = b.tick[0]  # type: ignore[attr-defined]  # vừa mở shop: bình thường phải chờ 4 giây
+    assert step(b, ex, dt=0.3) == "open_shop"               # hết cầu: mở shop lại ngay trong cùng nhịp
+    assert b._orb_sweep_start is None
+
+
+def test_orb_on_the_way_is_collected_by_tapping_the_far_one() -> None:
+    s = st(gold=0, level=3, round=(2, 1), board_units=3, shop_open=False)
+    b = brain(s, pickup_orbs=True)
+    b._orb_from = (300, 500)
+    b.orbs = Orbs((400, 502), (600, 506))  # type: ignore[assignment]  # cùng một đường thẳng từ linh thú
+    ex = DryRunExecutor()
+    assert step(b, ex) == "pickup_orb"
+    assert ex.actions[-1][2:] == (600, 506)                 # chạy tới quả xa, đi ngang qua nhặt luôn quả gần
+
+
+def test_look_around_without_orbs_reopens_shop_quickly() -> None:
+    s = st(gold=0, level=3, round=(2, 1), board_units=3, shop_open=False)
+    b = brain(s, pickup_orbs=True)
+    b.orbs = Orbs()  # type: ignore[assignment]
+    b.own_name, b._hp_ok_at = "Me", 100.0
+    b._look_round, b._look_at = (2, 1), 100.0
+    b._last_open_shop = 99.0
+    b.tick[0] = 100.0  # type: ignore[attr-defined]
+    step(b, dt=0.5)                       # shop chưa trượt xuống hết: chưa kết luận
+    assert b._look_cleared is None
+    step(b, dt=0.6)
+    assert b._look_cleared == (2, 1)
+    assert step(b, dt=0.3) == "open_shop"
 
 
 def test_orb_next_to_own_unit_is_tapped_on_the_far_side() -> None:

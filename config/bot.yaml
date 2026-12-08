@@ -103,6 +103,7 @@ game:
   pickup_orbs: true             # đi nhặt quả cầu đồ rơi
   carousel: true                # vòng đi chợ: chạy tới tướng mang đồ cần nhất
   orb_interval_s: 1.5
+  orb_tick_s: 0.3               # lúc đang nhặt cầu: cứ bấy nhiêu giây chụp một ảnh, chỉ dò cầu (không đọc chữ)
   open_shop_interval_s: 4.0
   look_around: true             # mỗi vòng hạ shop một lần để nhìn cả sân: cầu rơi sau bảng shop, bảng máu
   # Kinh tế (M4): lên cấp theo mốc vòng, giữ vàng ăn lãi, roll đúng lúc.

@@ -44,8 +44,15 @@ HP_WAIT_S = 6.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop
 MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
 MAX_ORB_TAPS = 4      # bấm một quả cầu quá bấy nhiêu lần trong vòng mà vẫn còn thì bỏ qua (trận thử: >20 lần)
 BUY_PAUSE_S = 3.0      # mua hụt thì tạm ngừng mua bấy nhiêu giây (hoặc tới khi vàng/hàng chờ đổi)
-ORB_TAPS_IN_A_ROW = 2  # bấm một quả bấy nhiêu lần liền (đủ lâu cho linh thú chạy tới) rồi chuyển sang quả khác
-ORB_HOLD_S = 7.0      # mỗi vòng để shop đóng tối đa bấy nhiêu giây cho việc nhặt cầu
+ORB_HOLD_S = 10.0     # mỗi vòng chuẩn bị để shop đóng tối đa bấy nhiêu giây cho việc nhặt cầu
+ORB_SWEEP_MAX_S = 8.0  # một lượt nhặt (bấm quả này nối quả kia) dài tối đa bấy nhiêu giây rồi quay lại việc khác
+ORB_SPEED_PX_S = 260.0  # linh thú chạy chừng bấy nhiêu px/giây (ở 1280 rộng): để biết chờ bao lâu thì bấm lại
+ORB_WAIT_BASE_S = 0.8   # chờ thêm ngoài thời gian chạy (linh thú quay người, cầu nổ)
+ORB_WAIT_MAX_S = 4.0
+ORB_SHOP_TAP_WAIT_S = 0.6  # bấm lúc shop đang mở: cú bấm có thể chỉ làm đóng shop, xem lại sau bấy nhiêu giây
+ORB_SAME_PX = 24      # cầu cách điểm vừa bấm dưới bấy nhiêu px (ở 1280 rộng) = vẫn là quả đó, chưa nhặt
+ORB_PASS_PX = 16      # quả nằm cách đường chạy dưới bấy nhiêu px thì linh thú đi ngang qua là nhặt luôn
+ORB_LOOK_SETTLE_S = 1.0  # hạ shop xong chờ bấy nhiêu giây (shop trượt xuống hết) rồi mới kết luận sân không có cầu
 ORB_NEAR_UNIT_PX = 75  # cầu cách tướng của mình dưới bấy nhiêu px (ở 1280 rộng): bấm lệch ra, kẻo game mở bảng tướng
 ORB_SHIFT_PX = 34
 SHOP_PANEL_BOTTOM = 0.37  # bảng shop (khi mở) che từ mép trên tới bấy nhiêu phần chiều cao màn hình
@@ -101,7 +108,17 @@ class InGameBrain:
     last_state: GameState | None = None
     _last_open_shop: float = -1e9
     _last_orb: float = -1e9
-    _last_orb_pt: tuple[int, int] | None = None
+    _orb_from: tuple[int, int] | None = None   # chỗ linh thú đang đứng (quả vừa nhặt)
+    _orb_target: tuple[int, int] | None = None  # quả đang cho linh thú chạy tới
+    _orb_target_at: float = 0.0
+    _orb_target_wait: float = 0.0
+    _orb_sweep_start: float | None = None      # đầu lượt nhặt (đo thời gian nhặt hết cầu)
+    _orb_sweep_screen: Screen | None = None
+    _orb_sweep_seen: int = 0
+    _orb_picked: int = 0
+    _look_at: float = -1e9
+    _look_cleared: tuple[int, int] | None = None  # vòng đã thấy sân không còn cầu sau khi hạ shop
+    next_tick_s: float | None = None  # nhịp kế tiếp nên tới sau bấy nhiêu giây (đang nhặt cầu: nhịp nhanh)
     _orb_round: tuple[int, int] | None = None
     _orb_taps: dict[tuple[int, int], int] = field(default_factory=dict)
     _orb_dead: set[tuple[int, int]] = field(default_factory=set)  # ô có quả cầu không nhặt được, bỏ tới hết trận
@@ -300,6 +317,10 @@ class InGameBrain:
         self._orb_round = None
         self._orb_hold_until = -1e9
         self._orb_hold_round = None
+        self._orb_from = None
+        self._orb_target = None
+        self._orb_sweep_start = None
+        self._look_cleared = None
         self._stage_logged = None
         self._traits_logged = ""
         self._look_round = None
@@ -325,6 +346,9 @@ class InGameBrain:
         log.info("Bộ não: bắt đầu trận mới")
 
     def __call__(self, screen: Screen, image: np.ndarray, executor: Executor, layout: Layout) -> str:
+        self.next_tick_s = None
+        if screen not in (Screen.PLANNING, Screen.COMBAT):
+            self._orb_target = self._orb_sweep_start = None  # rời sân (đi chợ, chọn lõi): lượt nhặt cầu dừng
         if screen is Screen.AUGMENT:
             return self._augment(image, executor)
         if screen is Screen.ITEM_PICK:
@@ -390,6 +414,8 @@ class InGameBrain:
         return "tap:buttons.augment_middle"
 
     def _board_phase(self, screen: Screen, image: np.ndarray, executor: Executor) -> str:
+        if self._orb_sweep_start is not None and (act := self._orb_fast(screen, image, executor)) is not None:
+            return act
         st = self.reader.read(image)
         self._track_round(st)
         if self.last_state is None or st.summary() != self.last_state.summary():
@@ -493,58 +519,12 @@ class InGameBrain:
         # Trận thử 13 (hạng 5): máu 15, đang roll cứu máu thì bot quay ra bấm mãi một quả cầu linh thú không tới
         # được (mỗi lần bấm lại đóng shop), hết giờ vẫn còn 46 vàng. Đang cần roll gấp thì roll trước, cầu để sau.
         # Chỉ nhặt ở sân nhà (cầu trên sân nhà là của mình); đang đánh ở sân khách thì không bấm.
-        away = self.bench_ref is not None and bool(self.bench_ref.edges) and not self.bench_ref.at_home(image)
-        if (self.cfg.pickup_orbs and not away and now - self._last_orb >= self.cfg.orb_interval_s
-                and not self._must_roll(st)):
-            assert self.orbs is not None
-            # Chỉ đặt lại bộ đếm khi đọc được vòng MỚI: số vòng hay đọc chập chờn "4-6" <-> "?" làm bộ đếm
-            # bị xóa liên tục nên giới hạn số lần bấm không có tác dụng.
-            if st.round is not None and st.round != self._orb_round:
-                # quả cầu bấm đủ số lần ở vòng trước: nếu sang vòng mới vẫn còn nằm đó thì không tới được, bỏ hẳn
-                # tới hết trận (đã nhặt được ở lần bấm cuối thì ô đó không bị bỏ, ngọc rơi lại chỗ cũ vẫn nhặt)
-                self._orb_suspect = {c for c, n in self._orb_taps.items() if n >= MAX_ORB_TAPS}
-                self._orb_round, self._orb_taps = st.round, {}
-            seen = self.orbs.find(image)
-            if st.shop_open:
-                # bảng shop che phần trên sân: thứ "giống quả cầu" ở đó là hình vẽ trên thẻ tướng
-                top = SHOP_PANEL_BOTTOM * self.layout.size[1]
-                seen = [f for f in seen if f.center[1] >= top]
-            cells = {(f.center[0] // 30, f.center[1] // 30) for f in seen}
-            if seen or not st.shop_open:
-                self._orb_dead |= self._orb_suspect & cells
-                self._orb_suspect = set()
-            found = []
-            for f in seen:
-                cell = (f.center[0] // 30, f.center[1] // 30)
-                if cell not in self._orb_dead and self._orb_taps.get(cell, 0) < MAX_ORB_TAPS:
-                    found.append(f)
-            if found:
-                self._last_orb = now
-                # Bấm một quả vài lần liền (cho linh thú kịp chạy tới) rồi chuyển sang quả khác, ưu tiên quả gần
-                # chỗ vừa bấm. Trận thử 14: bot bấm mãi một quả sát tướng Kai'Sa, 6 quả còn lại không được nhặt.
-                lx, ly = self._last_orb_pt or found[0].center
-                last_cell = (lx // 30, ly // 30) if self._last_orb_pt else None
-
-                def order(c: tuple[int, int]) -> tuple[int, int, int, int]:
-                    cell = (c[0] // 30, c[1] // 30)
-                    taps = self._orb_taps.get(cell, 0)
-                    # đang bấm dở một lượt ở quả vừa bấm thì bấm nốt; hết lượt thì nhường quả khác cùng mức
-                    mid = cell == last_cell and taps % ORB_TAPS_IN_A_ROW != 0
-                    return (taps // ORB_TAPS_IN_A_ROW, 0 if mid else 1, 1 if cell == last_cell else 0,
-                            (c[0] - lx) ** 2 + (c[1] - ly) ** 2)
-
-                target = min((f.center for f in found), key=order)
-                self._last_orb_pt = target
-                cell = (target[0] // 30, target[1] // 30)
-                self._orb_taps[cell] = self._orb_taps.get(cell, 0) + 1  # bấm mãi không nhặt được thì bỏ qua
-                executor.tap(*self._orb_tap_point(target, st), f"nhặt quả cầu ({len(found)} quả)")
-                if planning:
-                    # bấm vào sân làm shop đóng: để shop đóng thêm một lúc cho linh thú nhặt, có giới hạn mỗi vòng
-                    if self._orb_hold_round != st.round:
-                        self._orb_hold_round, self._orb_hold_start = st.round, now
-                    self._orb_hold_until = min(self._orb_hold_start + ORB_HOLD_S, now + 2.5)
-                return "pickup_orb"
-            self._last_orb_pt = None
+        away = self._away(image)
+        if self.cfg.pickup_orbs and not away and not self._must_roll(st):
+            if (act := self._orb_step(screen, image, st, executor, now, planning)) is not None:
+                return act
+        elif self._orb_sweep_start is not None:
+            self._end_sweep(now, planning, left=None)
 
         if planning and self._swap_sell is not None and (act := self._sell_swapped(st, cfg, executor)):
             return act
@@ -601,6 +581,157 @@ class InGameBrain:
             self._log_traits(st)
         return "wait"
 
+    # ---- nhặt cầu ------------------------------------------------------------------------
+
+    def _away(self, image: np.ndarray) -> bool:
+        """Đang đánh ở sân khách: cầu ở đó không phải của mình, không bấm."""
+        return self.bench_ref is not None and bool(self.bench_ref.edges) and not self.bench_ref.at_home(image)
+
+    def _orb_fast(self, screen: Screen, image: np.ndarray, executor: Executor) -> str | None:
+        """Nhịp nhanh trong lúc đang nhặt cầu: chỉ dò cầu trên ảnh, không đọc chữ (vàng, cấp, shop, máu).
+
+        Trận thử 16: mỗi nhịp đọc đủ mọi thứ mất ~1 giây và giữa hai lần bấm cầu cách 1,6–7 giây. Trong lượt nhặt
+        shop đã đóng (bấm vào sân làm shop đóng) nên không có gì để mua; vị trí tướng lấy theo lần đọc gần nhất.
+        Trả về None khi lượt nhặt kết thúc: nhịp này đọc đủ như thường."""
+        now = self.clock()
+        assert self._orb_sweep_start is not None
+        planning = screen is Screen.PLANNING
+        if screen is not self._orb_sweep_screen or now - self._orb_sweep_start > ORB_SWEEP_MAX_S or self._away(image):
+            self._end_sweep(now, planning, left=None)
+            return None
+        last = self.last_state or GameState()
+        lite = GameState(round=last.round, shop_open=False, bench=list(last.bench), enemies=last.enemies)
+        lite.board_bars = list(last.board_bars)
+        return self._orb_step(screen, image, lite, executor, now, planning and last.enemies == 0)
+
+    def _orb_step(self, screen: Screen, image: np.ndarray, st: GameState, executor: Executor, now: float,
+                  planning: bool) -> str | None:
+        """Nhặt cầu kiểu nối chuyến: bấm một quả, nhìn mỗi nhịp nhanh; quả đó biến mất (đã nhặt) là bấm ngay quả
+        kế gần nhất. Quá thời gian chạy mà quả vẫn còn thì bấm lại (tối đa MAX_ORB_TAPS lần mỗi vòng)."""
+        assert self.orbs is not None
+        k = self.layout.scale
+        # Chỉ đặt lại bộ đếm khi đọc được vòng MỚI: số vòng hay đọc chập chờn "4-6" <-> "?" làm bộ đếm
+        # bị xóa liên tục nên giới hạn số lần bấm không có tác dụng.
+        if st.round is not None and st.round != self._orb_round:
+            # quả cầu bấm đủ số lần ở vòng trước: nếu sang vòng mới vẫn còn nằm đó thì không tới được, bỏ hẳn
+            # tới hết trận (đã nhặt được ở lần bấm cuối thì ô đó không bị bỏ, ngọc rơi lại chỗ cũ vẫn nhặt)
+            self._orb_suspect = {c for c, n in self._orb_taps.items() if n >= MAX_ORB_TAPS}
+            self._orb_round, self._orb_taps = st.round, {}
+        seen = [f.center for f in self.orbs.find(image)]
+        if st.shop_open:
+            # bảng shop che phần trên sân: thứ "giống quả cầu" ở đó là hình vẽ trên thẻ tướng
+            top = SHOP_PANEL_BOTTOM * self.layout.size[1]
+            seen = [c for c in seen if c[1] >= top]
+        cells = {(c[0] // 30, c[1] // 30) for c in seen}
+        if seen or not st.shop_open:
+            self._orb_dead |= self._orb_suspect & cells
+            self._orb_suspect = set()
+        found = [c for c in seen if (cl := (c[0] // 30, c[1] // 30)) not in self._orb_dead
+                 and self._orb_taps.get(cl, 0) < MAX_ORB_TAPS]
+        self._orb_sweep_seen = max(self._orb_sweep_seen, len(seen))
+
+        def close(a: tuple[int, int], b: tuple[int, int], px: float) -> bool:
+            return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 <= (px * k) ** 2
+
+        tgt = self._orb_target
+        if tgt is not None:
+            still = any(close(c, tgt, ORB_SAME_PX) for c in seen)
+            if still and now - self._orb_target_at < self._orb_target_wait:
+                self.next_tick_s = self.cfg.orb_tick_s
+                return "orb_watch"      # linh thú đang chạy tới: chỉ nhìn, không bấm (bấm chỗ khác là nó quay đầu)
+            if not still:
+                self._orb_picked += 1
+                self._orb_from = tgt    # linh thú đang đứng ở chỗ quả vừa nhặt
+            self._orb_target = None
+
+        held_out = (planning and self._orb_hold_round == st.round and st.round is not None
+                    and now - self._orb_hold_start > ORB_HOLD_S)
+        if not found or held_out:
+            if self._orb_sweep_start is not None:
+                self._end_sweep(now, planning, left=len(found))
+            elif (planning and not seen and not st.shop_open and st.round is not None
+                  and self._look_round == st.round and self._look_cleared != st.round
+                  and now - self._look_at >= ORB_LOOK_SETTLE_S):
+                # Hạ shop nhìn quanh mà sân không có cầu: mở shop lại ngay, không chờ hết LOOK_S.
+                self._look_cleared = st.round
+                self._reopen_shop_now(now)
+            return None
+        if self._orb_sweep_start is None:
+            if now - self._last_orb < self.cfg.orb_interval_s:
+                return None
+            self._orb_sweep_start, self._orb_sweep_screen = now, screen
+            self._orb_sweep_seen, self._orb_picked = len(seen), 0
+            explain.info("[%s] Thấy %d quả cầu trên sân: đi nhặt", st.round_text, len(seen))
+
+        target, dist = self._next_orb(found)
+        cell = (target[0] // 30, target[1] // 30)
+        if st.shop_open:
+            wait = ORB_SHOP_TAP_WAIT_S   # cú bấm này có thể chỉ làm đóng shop: không tính vào số lần bấm
+        else:
+            self._orb_taps[cell] = self._orb_taps.get(cell, 0) + 1  # bấm mãi không nhặt được thì bỏ qua
+            wait = min(ORB_WAIT_MAX_S, ORB_WAIT_BASE_S + dist / (ORB_SPEED_PX_S * k))
+        self._orb_target, self._orb_target_at, self._orb_target_wait = target, now, wait
+        self._last_orb = now
+        executor.tap(*self._orb_tap_point(target, st), f"nhặt quả cầu ({len(found)} quả)")
+        if planning:
+            # bấm vào sân làm shop đóng: để shop đóng trong lúc linh thú chạy, có giới hạn mỗi vòng
+            if self._orb_hold_round != st.round:
+                self._orb_hold_round, self._orb_hold_start = st.round, now
+            self._orb_hold_until = now + wait + 0.5
+        self.next_tick_s = self.cfg.orb_tick_s
+        return "pickup_orb"
+
+    def _next_orb(self, found: list[tuple[int, int]]) -> tuple[tuple[int, int], float]:
+        """Quả nhặt kế tiếp: quả ít bị bấm nhất, gần linh thú nhất. Có quả khác nằm xa hơn trên cùng đường chạy thì
+        bấm quả xa đó: linh thú chạy ngang qua quả gần và nhặt luôn. Trả về (điểm, quãng đường ước tính)."""
+        k = self.layout.scale
+        w, h = self.layout.size
+        start = self._orb_from
+        p = start or (round(w * 0.3), round(h * 0.7))  # chưa biết linh thú ở đâu: góc dưới trái sân nhà
+
+        def taps(c: tuple[int, int]) -> int:
+            return self._orb_taps.get((c[0] // 30, c[1] // 30), 0)
+
+        def d2(a: tuple[int, int], b: tuple[int, int]) -> float:
+            return float((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)
+
+        near = min(found, key=lambda c: (taps(c), d2(c, p)))
+        best = near
+        if start is not None:
+            for u in found:
+                if u == near or taps(u) > taps(near) or d2(u, p) <= d2(best, p):
+                    continue
+                vx, vy = u[0] - p[0], u[1] - p[1]
+                L2 = float(vx * vx + vy * vy)
+                t = ((near[0] - p[0]) * vx + (near[1] - p[1]) * vy) / L2
+                if not 0 < t < 1:
+                    continue
+                px, py = p[0] + t * vx, p[1] + t * vy
+                if (near[0] - px) ** 2 + (near[1] - py) ** 2 <= (ORB_PASS_PX * k) ** 2:
+                    best = u
+        dist = d2(best, start)**0.5 if start is not None else 300.0 * k
+        return best, dist
+
+    def _end_sweep(self, now: float, planning: bool, left: int | None) -> None:
+        """Kết thúc lượt nhặt: ghi thời gian nhặt (bảng chấm đo) và mở shop lại ngay nếu đang chuẩn bị."""
+        start, self._orb_sweep_start, self._orb_target = self._orb_sweep_start, None, None
+        if start is None:
+            return
+        rnd = self.last_state.round_text if self.last_state is not None else "?"
+        if left == 0:
+            explain.info("[%s] Nhặt hết cầu sau %.1f giây (%d quả)", rnd, now - start, self._orb_picked)
+        else:
+            explain.info("[%s] Dừng nhặt cầu sau %.1f giây, đã nhặt %d quả%s", rnd, now - start, self._orb_picked,
+                         f", còn {left} quả" if left else "")
+        if planning:
+            self._reopen_shop_now(now)
+
+    def _reopen_shop_now(self, now: float) -> None:
+        """Cho phép mở shop ở nhịp kế (không chờ hết thời gian giữ shop đóng), nhịp kế tới sớm."""
+        self._orb_hold_until = now
+        self._last_open_shop = min(self._last_open_shop, now - self.cfg.open_shop_interval_s)
+        self.next_tick_s = self.cfg.orb_tick_s
+
     def _orb_tap_point(self, orb: tuple[int, int], st: GameState) -> tuple[int, int]:
         """Điểm bấm để nhặt quả cầu. Cầu nằm sát một tướng của mình (trên bàn hay hàng chờ) thì bấm lệch ra phía
         xa tướng: bấm trúng tướng thì game mở bảng thông tin tướng chứ linh thú không chạy tới."""
@@ -636,6 +767,7 @@ class InGameBrain:
         if pt is None:
             return None
         self._look_round = st.round
+        self._look_at = now
         self._last_open_shop = now - self.cfg.open_shop_interval_s + LOOK_S  # để shop đóng một lúc cho bot nhìn
         executor.tap(*pt, "hạ shop để nhìn quanh sân")
         explain.info("[%s] Hạ shop để nhìn quanh sân (cầu rơi, bảng máu)", st.round_text)
