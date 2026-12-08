@@ -27,7 +27,8 @@ def setup_logging(level: str = "INFO", log_dir: str = "logs", instance: str = "m
     for h in list(root.handlers):
         root.removeHandler(h)
     console = logging.StreamHandler()
-    console.setFormatter(logging.Formatter(_FORMAT, "%H:%M:%S"))
+    # có mili giây: bảng chấm đo khoảng cách giữa hai thao tác (roll -> mua) từ log màn hình lưu lại
+    console.setFormatter(logging.Formatter(_FORMAT.replace("%(asctime)s", "%(asctime)s.%(msecs)03d"), "%H:%M:%S"))
     root.addHandler(console)
     filehandler = logging.FileHandler(logfile, encoding="utf-8")
     filehandler.setFormatter(logging.Formatter(_FORMAT))

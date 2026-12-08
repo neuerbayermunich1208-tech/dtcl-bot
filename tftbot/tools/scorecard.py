@@ -281,7 +281,7 @@ def score_game(lines: list[str]) -> Scorecard:
     else:
         add(Check("Mua tướng của bài", False if played else None, "không mua tướng nào", 1))
     if med is not None and len(roll_gaps) >= 5:
-        add(Check("Mua nhanh lúc roll", med <= 2.0,
+        add(Check("Mua nhanh lúc roll", med <= 1.0,
                   f"từ lúc bấm roll tới thao tác kế tiếp: trung vị {med:.1f} giây ({len(roll_gaps)} lần đo)", 1))
     elif rolls >= 5:
         add(Check("Mua nhanh lúc roll", None,

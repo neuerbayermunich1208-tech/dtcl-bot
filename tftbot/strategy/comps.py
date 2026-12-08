@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -281,13 +281,51 @@ class CompPlanner:
     lock_stage: int = 5  # từ giai đoạn này không đổi bài nữa
     lose_lock: int = 3   # từ giai đoạn 3, thua liền bấy nhiêu trận thì chốt bài đang theo (không đổi qua lại)
     current: Comp | None = None
-    pinned: Comp | None = None  # đội hình người chơi chọn trước trận: theo đúng bài này cả trận, không đổi
+    pinned: Comp | None = None  # đội hình người chơi chọn trước trận: theo bài này, chỉ đổi khi bị tranh
+    contest_limit: int = 2       # từ bấy nhiêu đối thủ chơi cùng bài thì coi là bị tranh: đổi bài
+    contest_penalty: float = 3.0  # điểm trừ cho mỗi đối thủ đang chơi một bài, khi chấm bài để chọn
+    contested: dict[str, int] = field(default_factory=dict)  # khóa bài -> số đối thủ đang chơi bài đó (soi sân)
     _last_round: tuple[int, int] | None = None
+    _unpinned: bool = False      # trận này đã bỏ bài chọn trước vì bị tranh
+    _contest_dirty: bool = False
 
     def reset(self) -> None:
         """Sang trận mới: chưa chọn bài."""
         self.current = None
         self._last_round = None
+        self.contested = {}
+        self._unpinned = False
+        self._contest_dirty = False
+
+    def set_contested(self, counts: Mapping[str, int]) -> None:
+        """Ghi kết quả soi sân: mỗi bài đang có bao nhiêu đối thủ chơi (xem `strategy.scout.count_contested`)."""
+        counts = {k: n for k, n in counts.items() if n > 0}
+        if counts != self.contested:
+            self.contested = counts
+            self._contest_dirty = True
+
+    def _pivot_if_contested(self, scores: list[CompScore], stage: int, rnd_text: str) -> bool:
+        """Bài đang theo bị từ `contest_limit` đối thủ tranh (trước giai đoạn chốt bài): đổi sang bài điểm cao nhất
+        không bị tranh, kể cả khi bài đang theo là bài người chơi chọn trước trận. Tướng của bài cũ sẽ bị thay dần
+        và bán như tướng lấp. Từ giai đoạn chốt bài thì giữ bài: đổi lúc đó không kịp lên đội hình mới."""
+        cur = self.current
+        if cur is None or stage >= self.lock_stage:
+            return False
+        rivals = self.contested.get(cur.key, 0)
+        if rivals < self.contest_limit:
+            return False
+        options = [s for s in scores if s.comp.key != cur.key and s.score != float("-inf")
+                   and self.contested.get(s.comp.key, 0) < self.contest_limit]
+        if not options:
+            explain.info("[%s] Bài %s đang bị %d người chơi khác tranh nhưng không có bài nào khác chơi được: giữ bài",
+                         rnd_text, cur.name, rivals)
+            return False
+        best = options[0]
+        explain.info("[%s] Bài %s đang bị %d người chơi khác tranh: đổi sang %s (điểm %.1f%s)", rnd_text, cur.name,
+                     rivals, best.comp.name, best.score, ": " + ", ".join(best.reasons) if best.reasons else "")
+        self.current = best.comp
+        self._unpinned = True
+        return True
 
     def pin(self, key: str | None) -> Comp | None:
         """Chốt đội hình theo khóa file (vd. `ahri_alune`) hoặc tên hiển thị; None hoặc "auto" để bot tự chọn."""
@@ -312,25 +350,32 @@ class CompPlanner:
         không đổi qua lại (đổi bài lúc thua chuỗi tốn vàng và máu)."""
         if not self.comps:
             return None
-        if self.pinned is not None:
-            if self.current is not self.pinned:
-                self.current = self.pinned
-                explain.info("Chơi bài %s: người chơi đã chọn trước trận, không đổi bài", self.pinned.name)
-            return self.current
-        if self.current is not None and rnd == self._last_round:
+        pinned = self.pinned is not None and not self._unpinned
+        if pinned and self.current is not self.pinned:
+            self.current = self.pinned
+            assert self.pinned is not None
+            explain.info("Chơi bài %s: người chơi đã chọn trước trận, chỉ đổi khi bị tranh bài", self.pinned.name)
+        dirty, self._contest_dirty = self._contest_dirty, False
+        if not dirty and (pinned or (self.current is not None and rnd == self._last_round)):
             return self.current
         self._last_round = rnd
         stage = rnd[0] if rnd else 1
         shop = list(shop)
-        scores = sorted(
-            (score_comp(c, owned, shop, stage) for c in self.comps),
-            key=lambda s: (s.score, TIER_BONUS[s.comp.tier]),
-            reverse=True,
-        )
+
+        def scored(c: Comp) -> CompScore:
+            s = score_comp(c, owned, shop, stage)
+            rivals = self.contested.get(c.key, 0)
+            if not rivals or s.score == float("-inf"):
+                return s
+            return CompScore(c, s.score - self.contest_penalty * rivals, (*s.reasons, f"{rivals} người khác đang chơi"))
+
+        scores = sorted((scored(c) for c in self.comps), key=lambda s: (s.score, TIER_BONUS[s.comp.tier]), reverse=True)
+        rnd_text = f"{rnd[0]}-{rnd[1]}" if rnd else "?"
+        if self._pivot_if_contested(scores, stage, rnd_text) or pinned:
+            return self.current
         best = scores[0]
         if best.score == float("-inf"):
             return self.current
-        rnd_text = f"{rnd[0]}-{rnd[1]}" if rnd else "?"
         if self.current is None:
             self.current = best.comp
             why = ", ".join(best.reasons) or "chưa có tướng nào, chọn bài hạng cao"
