@@ -224,17 +224,18 @@ class CompPlanner:
         return self.current
 
 
+MAX_ECON_AUGMENTS = 2  # hướng dẫn: đừng lấy toàn lõi kinh tế, cân bằng với lõi chiến đấu
 ECON_RANK = 2.5  # lõi cho vàng chưa có trong danh sách: xếp ngay sau 3 lõi chung mạnh nhất
 
 
-def _is_econ(title: str) -> bool:
+def is_econ(title: str) -> bool:
     """Lõi cho vàng (vd. "Gain 28 Gold", "Silver Destiny+") đáng giữ dù chưa có trong danh sách."""
     t = title.lower()
     return "gold" in t or "destiny" in t
 
 
 def pick_augment(
-    titles: list[str | None], comp: Comp | None, generic: Iterable[str]
+    titles: list[str | None], comp: Comp | None, generic: Iterable[str], econ_taken: int = 0
 ) -> tuple[int, str]:
     """Chọn 1 trong 3 lõi: ưu tiên lõi của bài đang theo, rồi danh sách chung; không biết thì chọn giữa.
 
@@ -252,7 +253,7 @@ def pick_augment(
         elif t in generic:
             key = (1, generic.index(t))
             why = "lõi mạnh chung cho mọi bài"
-        elif _is_econ(t):
+        elif is_econ(t) and econ_taken < MAX_ECON_AUGMENTS:
             key = (1, ECON_RANK)
             why = "lõi cho vàng"
         else:
@@ -271,6 +272,7 @@ def augment_decision(
     generic: Iterable[str],
     rerolled: set[int],
     good_generic: int = 8,
+    econ_taken: int = 0,
 ) -> tuple[str, int, str]:
     """Chọn lõi, hoặc quay lại một thẻ chưa hợp: trả về ("pick" | "reroll", vị trí thẻ, lý do).
 
@@ -279,15 +281,15 @@ def augment_decision(
     """
     generic = list(generic)
     if comp and any(t in comp.augments for t in titles if t):
-        idx, why = pick_augment(titles, comp, generic)
+        idx, why = pick_augment(titles, comp, generic, econ_taken)
         return "pick", idx, why
     if not any(titles):
-        idx, why = pick_augment(titles, comp, generic)
+        idx, why = pick_augment(titles, comp, generic, econ_taken)
         return "pick", idx, why
 
     def badness(i: int) -> float:
         t = titles[i]
-        if t and _is_econ(t):
+        if t and is_econ(t) and econ_taken < MAX_ECON_AUGMENTS:
             return ECON_RANK
         if not t or t not in generic:
             return 1000
@@ -297,5 +299,5 @@ def augment_decision(
     if cands:
         i = max(cands, key=badness)
         return "reroll", i, f"quay thẻ {i + 1} ({titles[i] or 'không đọc được'}): không hợp bài và không nằm trong nhóm lõi mạnh"
-    idx, why = pick_augment(titles, comp, generic)
+    idx, why = pick_augment(titles, comp, generic, econ_taken)
     return "pick", idx, why

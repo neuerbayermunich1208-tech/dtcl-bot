@@ -661,3 +661,34 @@ def test_hp_read_on_carousel() -> None:
     b.cfg = b.cfg.model_copy(update={"carousel": False})
     b(Screen.CAROUSEL, BLANK, DryRunExecutor(), b.layout)
     assert b.reader.calls == 1  # type: ignore[attr-defined]
+
+
+# ---- nguyên tắc từ hướng dẫn của người chơi giỏi (docs/cach_choi.md) -------------------------
+
+def test_all_in_at_very_low_hp() -> None:
+    from tftbot.strategy.economy import decide_spend_why
+
+    kind, why = decide_spend_why(st(round=(4, 3), level=7, gold=12, hp=14), EconomyConfig())  # type: ignore[misc]
+    assert kind == "roll" and "hết vàng" in why
+    assert decide_spend_why(st(round=(4, 3), level=8, gold=11, hp=25), EconomyConfig()) is None  # giữ 10
+
+
+def test_roll_one_round_early_when_low_hp() -> None:
+    from tftbot.strategy.economy import roll_floor
+
+    eco = EconomyConfig()
+    assert roll_floor((4, 1), eco, hp=80) is None
+    assert roll_floor((4, 1), eco, hp=45) == 20
+
+
+def test_carry_without_pos_goes_to_back_corner() -> None:
+    b = brain(st(), [])
+    free = [(r, c) for r in range(4) for c in range(7)]
+    assert b._near(None, "carry", free) == (3, 6)
+    assert b._near(None, "tank", free)[0] == 0
+
+
+def test_not_only_economy_augments() -> None:
+    generic = ["Heroic Grab Bag"] + [f"g{i}" for i in range(12)]
+    assert pick_augment(["g11", "Gain 28 Gold", "g10"], None, generic)[0] == 1
+    assert pick_augment(["g11", "Gain 28 Gold", "g10"], None, generic, econ_taken=2)[0] == 2

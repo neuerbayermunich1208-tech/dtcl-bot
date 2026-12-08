@@ -64,22 +64,31 @@ class RollWindow:
     forced: bool  # đã quá hạn chờ lên cấp: roll luôn
 
 
-def roll_window(rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> RollWindow | None:
-    """Cửa sổ roll chứa vòng `rnd` (từ vòng bắt đầu tới hết giai đoạn đó) mà chưa roll xong."""
+def roll_window(
+    rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = (), hp: int | None = None
+) -> RollWindow | None:
+    """Cửa sổ roll chứa vòng `rnd` (từ vòng bắt đầu tới hết giai đoạn đó) mà chưa roll xong.
+
+    Người chơi giỏi roll ở 4-2, nhưng roll sớm một vòng (4-1) khi đang gặp khó: máu <= `low_hp`.
+    """
     if rnd is None:
         return None
     plan = cfg.plan
     for key, floor in sorted(plan.roll_down.items(), key=lambda kv: parse_round_key(kv[0])):
         start = parse_round_key(key)
+        if hp is not None and 0 < hp <= cfg.low_hp and start[1] > 1:
+            start = (start[0], start[1] - 1)
         if key in roll_done or rnd[0] != start[0] or rnd[1] < start[1]:
             continue
         return RollWindow(key, floor, rnd[1] >= start[1] + plan.roll_force_after)
     return None
 
 
-def roll_floor(rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> int | None:
+def roll_floor(
+    rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = (), hp: int | None = None
+) -> int | None:
     """Số vàng roll xuống tới nếu đang trong cửa sổ roll chưa xong; không thì None."""
-    win = roll_window(rnd, cfg, roll_done)
+    win = roll_window(rnd, cfg, roll_done, hp)
     return win.floor if win else None
 
 
@@ -110,7 +119,7 @@ def keep_gold(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()
     if not cfg.enabled or st.gold is None:
         return 0
     keep = min(cfg.interest_cap, (st.gold // 10) * 10)
-    for low in (roll_floor(st.round, cfg, roll_done), hp_keep(st.hp, cfg)):
+    for low in (roll_floor(st.round, cfg, roll_done, st.hp), hp_keep(st.hp, cfg)):
         if low is not None:
             keep = min(keep, low, st.gold)
     return keep
@@ -137,10 +146,12 @@ def decide_spend_why(
     def roll_above(keep: int | None) -> bool:
         return keep is not None and can_roll and gold - cfg.roll_cost >= keep
 
+    if st.hp is not None and 0 < st.hp <= cfg.allin_hp and roll_above(0):
+        return "roll", f"máu {st.hp} <= {cfg.allin_hp}: roll hết vàng, không còn gì để giữ"
     if st.hp is not None and 0 < st.hp <= cfg.panic_hp and roll_above(cfg.panic_keep):
         return "roll", f"máu {st.hp} <= {cfg.panic_hp}: roll cứu máu, giữ {cfg.panic_keep} vàng"
 
-    win = roll_window(st.round, cfg, roll_done)
+    win = roll_window(st.round, cfg, roll_done, st.hp)
     forced_roll = win is not None and win.forced and roll_above(win.floor)
     if level is not None and level < max_level and not forced_roll:
         target = target_level(st.round, cfg)

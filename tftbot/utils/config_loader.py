@@ -169,6 +169,7 @@ class EconomyConfig(_Strict):
     # luật máu (mọi hồ sơ; bỏ qua khi chưa đọc được máu)
     panic_hp: int = Field(30, ge=0)       # máu <= mức này: roll xuống tới panic_keep để cứu máu
     panic_keep: int = Field(10, ge=0)
+    allin_hp: int = Field(15, ge=0)       # máu <= mức này: roll hết vàng (hướng dẫn "từ trận thua": ~15 máu thì all-in)
     low_hp: int = Field(50, ge=0)         # máu <= mức này: roll xuống tới low_hp_keep
     low_hp_keep: int = Field(30, ge=0)
 

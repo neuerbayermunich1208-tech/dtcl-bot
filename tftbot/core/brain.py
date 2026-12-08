@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from tftbot.core.executor import Executor
-from tftbot.strategy.comps import Comp, CompPlanner, augment_decision
+from tftbot.strategy.comps import Comp, CompPlanner, is_econ, augment_decision
 from tftbot.strategy.economy import decide_spend_why, roll_window
 from tftbot.strategy.items import plan_fallback, plan_item, unit_key
 from tftbot.strategy.shop import Roster, pick_sell, plan_buys
@@ -131,7 +131,8 @@ class InGameBrain:
     _full_units: set[str] = field(default_factory=set)  # tướng không nhận thêm món '?' trong vòng này
     _full_round: tuple[int, int] | None = None
     _aug_rerolled: set[int] = field(default_factory=set)  # thẻ lõi đã quay ở màn chọn lõi hiện tại
-    _aug_seen: float = -1e9  # tướng vừa nhận món '?'
+    _aug_seen: float = -1e9
+    _econ_augments: int = 0  # số lõi cho vàng đã lấy trong trận  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
     _swap_round: tuple[int, int] | None = None
 
@@ -198,6 +199,7 @@ class InGameBrain:
         self._pending_item = None
         self._items_blocked_round = None
         self._swapped.clear()
+        self._econ_augments = 0
         self._active_key = None
         self.active = self.cfg
         self._last_round = None
@@ -243,7 +245,9 @@ class InGameBrain:
             if now - self._aug_seen > 20:  # màn chọn lõi mới
                 self._aug_rerolled = set()
             self._aug_seen = now
-            kind, idx, why = augment_decision(titles, self.comp, self.augment_names, self._aug_rerolled)
+            kind, idx, why = augment_decision(
+                titles, self.comp, self.augment_names, self._aug_rerolled, econ_taken=self._econ_augments
+            )
             if kind == "reroll":
                 try:
                     rx, ry = self.layout.ratio_to_point(self.layout.raw("augment.rerolls")[idx])
@@ -254,8 +258,12 @@ class InGameBrain:
                     explain.info("Lõi: %s", why)
                     executor.tap(rx, ry, f"quay lại thẻ lõi {idx + 1}", think=True)
                     return f"augment_reroll:{idx}"
-                _, idx, why = augment_decision(titles, self.comp, self.augment_names, {0, 1, 2})
+                _, idx, why = augment_decision(
+                    titles, self.comp, self.augment_names, {0, 1, 2}, econ_taken=self._econ_augments
+                )
             x, y = cards[idx]
+            if titles[idx] and is_econ(titles[idx]):
+                self._econ_augments += 1
             explain.info("Chọn lõi %s", why)
             executor.tap(x, y, f"chọn lõi {titles[idx] or ''} (thẻ {idx + 1})", think=True)
             return f"augment:{idx}"
@@ -537,7 +545,7 @@ class InGameBrain:
             self._spend_blocked[kind] = st.round
             return
         eco = (self.active or self.cfg).economy
-        win = roll_window(st.round, eco, self.roll_done)
+        win = roll_window(st.round, eco, self.roll_done, st.hp)
         if kind == "roll" and win is not None and st.gold is not None and st.gold - eco.roll_cost < win.floor:
             self.roll_done.add(win.key)
             log.info("Đã roll xuống %s vàng (cửa sổ roll %s): xong, không roll xuống nữa trận này", st.gold, win.key)
@@ -687,7 +695,8 @@ class InGameBrain:
     def _near(pos: tuple[int, int] | None, role: str, free: list[tuple[int, int]]) -> tuple[int, int]:
         """Ô trống gần vị trí mong muốn nhất; không ghi vị trí thì tank đứng trước, chủ lực đứng sau."""
         if pos is None:
-            pos = (1, 4) if role == "tank" else (4, 4)
+            # tank đứng giữa hàng đầu; chủ lực ở góc sau (không đứng giữa hàng sau: dễ bị mọi phía với tới)
+            pos = (1, 4) if role == "tank" else (4, 7) if role == "carry" else (4, 2)
         r0, c0 = pos[0] - 1, pos[1] - 1
         return min(free, key=lambda h: (abs(h[0] - r0) * 2 + abs(h[1] - c0), free.index(h)))
 

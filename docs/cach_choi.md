@@ -1,0 +1,80 @@
+# Cách chơi của người chơi giỏi, đúc kết cho bot (patch 19.1b, 12/2026)
+
+Tài liệu này gom nguyên tắc từ các trang hướng dẫn và thống kê lớn, rồi ghi bot đã làm theo tới đâu.
+Không xem được hình video: các ý về streamer lấy từ bài viết, tóm tắt và thảo luận cộng đồng.
+Chi tiết từng đội hình (tướng, đồ, lõi, mốc mở khóa): `/mnt/project-files/meta/tft_meta_2026-12.md`
+và `data/comps/*.yaml`.
+
+## 1. Meta hiện tại
+
+| Đội hình | seemeta (07/12) | Lối chơi | Trong bot |
+|---|---|---|---|
+| Classical Jhin | S+ (4.01, top 4 58%) | Fast 8 | `classical_jhin` (S) |
+| Choreographer Ahri & Alune | S+ (4.04, top 4 60%) | Standard / Fast 8 | `ahri_alune` (S) |
+| Trickshot Vayne | S (4.18) | Fast 8 | `vayne_graves` (A) |
+| Beach Pop Taliyah | S (4.19) | Fast 8 | chưa có |
+| Bodyguard Jax & Renata | S (4.19) | Slow roll | `jax_renata` (B → **A**) |
+| Hyperpop Ziggs | A | Reroll 1 vàng | `ziggs_reroll` (A) |
+| Swiftstriker Kayle | A | Fast 8 | `kayle` (A) |
+
+Nguồn: seemeta.com/en/tft/set-19/best-comps, seemeta.com/en/tft/set-19/tier-list, op.gg/tft/meta-trends/comps.
+
+## 2. Kinh tế và lên cấp
+
+| Nguyên tắc | Nguồn | Bot |
+|---|---|---|
+| Lãi 1 vàng mỗi 10 vàng, tối đa 5 ở 50 vàng; giữ mốc lãi | tapin.gg, mobalytics | có (`keep_gold`) |
+| Lịch chuẩn: 4@2-1 (nếu mạnh), 5@2-5/2-7, 6@3-2, 7@4-1, 8@4-2, 9@5-2 khi ổn định | mobalytics standard leveling, tacter | có (hồ sơ `fast8`) |
+| Bài 4 vàng: roll ở 4-2, **4-1 nếu đang gặp khó** | r/CompetitiveTFT | **mới**: máu ≤ 50 thì cửa sổ roll mở sớm một vòng |
+| Lên 9 cần ~70 vàng | r/CompetitiveTFT | một phần (lên 9 theo mốc, vàng dư) |
+| Reroll 1 vàng: ở cấp thấp, roll trước khi lên cấp; gần 3 sao thì roll sâu | tapin.gg | có (`reroll_hunt_keep`, sau trận thử 7) |
+| Máu thấp thì roll để chặn thua đậm; ~15 máu với đội yếu thì all-in | tapin.gg, mobalytics (bad start) | có (≤50 giữ 30, ≤30 giữ 10); **mới**: ≤15 roll hết |
+| Có 20–30 vàng mà thiếu tướng chính thì đánh giá lại, đừng roll vội | mobalytics (bad start) | chưa |
+| Chuỗi thắng: lên cấp sớm để giữ chuỗi; chuỗi thua: giữ vàng | mobalytics | chưa (bot chưa theo dõi chuỗi) |
+
+## 3. Đồ
+
+| Nguyên tắc | Nguồn | Bot |
+|---|---|---|
+| Ghép đồ chưa tối ưu để giữ nhịp, không ôm quá 3 mảnh | r/CompetitiveTFT | có (`items_hold_max: 2`) |
+| Đủ 3 món cho một chủ lực rồi mới sang người thứ hai, tank cũng vậy | r/CompetitiveTFT | có (`item_plan`: chủ lực → tank) |
+| Mua, roll, lên cấp xong rồi mới ghép đồ | tacter | có (thứ tự trong `brain`) |
+| Giữ tướng giữ đồ ổn định, chỉ đổi khi tướng mới rõ ràng mạnh hơn | tacter | có (tháo đồ khi chủ lực lên sân) |
+| Đồ định hướng đội hình nhiều hơn shop | r/CompetitiveTFT | chưa (chọn bài chưa xét đồ trên bệ) |
+
+## 4. Vị trí
+
+| Nguyên tắc | Nguồn | Bot |
+|---|---|---|
+| Tank hàng đầu, chụm lại, không hở | metabot.gg | có (tướng ngoài bài và tank ra hàng đầu) |
+| Chủ lực ở góc sau, không đứng giữa hàng sau | metabot.gg | có theo `pos`; **mới**: chủ lực không ghi `pos` ra góc sau |
+| Gặp sát thủ: chủ lực lùi một ô khỏi góc, tank đứng góc làm mồi | metabot.gg | chưa (cần soi sân, M7) |
+| Gặp AoE: tản ra một ô | metabot.gg | chưa (M7) |
+
+## 5. Lõi
+
+| Nguyên tắc | Nguồn | Bot |
+|---|---|---|
+| Ưu tiên lõi hợp bài; lõi theo hệ cho hướng đi | r/CompetitiveTFT | có |
+| Đừng lấy toàn lõi kinh tế; cân bằng kinh tế và chiến đấu | tacter | **mới**: tối đa 2 lõi cho vàng mỗi trận |
+| Quay thẻ không hợp | người dùng | có |
+
+## 6. Thứ tự một vòng của người giỏi (bot đang làm theo)
+
+1. Nhặt cầu, vì linh thú tự chạy trong lúc làm việc khác.
+2. Bán tướng thừa nếu hàng chờ đầy.
+3. Mua tướng của bài, rồi mua cặp để lên sao.
+4. Đặt tướng lên ô trống, xếp tướng của bài về đúng ô, đổi tướng 2 sao lên sân.
+5. Tháo đồ tạm khi chủ lực lên sân, rồi ghép đồ.
+6. Mua XP hoặc roll theo kinh tế.
+
+## Nguồn
+
+- https://seemeta.com/en/tft/set-19/best-comps , https://seemeta.com/en/tft/set-19/tier-list
+- https://mobalytics.gg/tft/guides/standard-leveling-strategy
+- https://mobalytics.gg/blog/tft/tft-itemization-guide-how-to-build-the-best-items/
+- https://mobalytics.gg/?p=12371 (chơi từ khởi đầu tệ)
+- https://tapin.gg/blogs/tft-leveling-guide-2026
+- https://metabot.gg/en/TFT/guides/tft-positioning-guide-frontline-backline
+- https://www.tacter.com/tft/guides/common-tft-mistakes-9f772d9b
+- https://libreddit.winscloud.net/r/CompetitiveTFT/comments/1nhh595/i_want_to_get_better_at_tft_help_guide_by
