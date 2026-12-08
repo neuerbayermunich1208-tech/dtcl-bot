@@ -176,6 +176,14 @@ class GameReader:
             stars.append(near[0].stars if near else None)
         return stars, own_units(image, board_band, s)
 
+    def read_toast(self, image: np.ndarray) -> str:
+        """Dòng thông báo giữa màn hình (vd. "You can't exceed the maximum team size"), rỗng nếu không có."""
+        try:
+            rect = self.layout.rect("toast")
+        except KeyError:
+            return ""
+        return " ".join(t.text for t in self.ocr.read(prepare_crop(rect.crop(image))) if t.score >= 0.6)
+
     def count_board(self, image: np.ndarray) -> tuple[int, int]:
         """(Số tướng phe mình, số quân địch/quái) trên bàn cờ, đếm qua thanh máu."""
         try:

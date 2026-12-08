@@ -37,11 +37,13 @@ explain = logging.getLogger("tftbot.explain")  # nhật ký giải thích: vì s
 # Thứ tự ô bàn cờ để đặt tướng (hàng, cột): hàng giữa trước, từ giữa ra hai bên.
 HP_INTERVAL_S = 8.0  # đọc máu mỗi bấy nhiêu giây
 HP_STALE_S = 20.0    # quá bấy nhiêu giây chưa đọc được máu thì chưa mở shop lại (shop che bảng máu)
-HP_WAIT_S = 5.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
+HP_WAIT_S = 6.0      # mỗi vòng chờ tối đa bấy nhiêu giây với shop đóng để đọc máu
 MAX_XP_PER_ROUND = 5  # mua XP tối đa bấy nhiêu lần mỗi vòng (đề phòng đọc cấp sai)
 MAX_ORB_TAPS = 4      # bấm một quả cầu quá bấy nhiêu lần trong vòng mà vẫn còn thì bỏ qua (trận thử: >20 lần)
 HALF_MAX_FAILS = 2    # kéo mảnh 2 của món ghép dở hỏng bấy nhiêu lần thì bỏ món đó
 HP_BLIND_ROUNDS = 3
+HP_BLIND_LOSS = {3: 8, 4: 12}  # máu coi như mất mỗi vòng không đọc được, theo giai đoạn (từ 5: 15)
+HP_RETRY_S = 1.0     # đang có số máu chưa xác nhận thì đọc lại sau bấy nhiêu giây
 HP_BIG_DROP = 25      # máu tụt hơn bấy nhiêu so với số đang tin thì phải đọc ra giống nhau 3 lần mới nhận
   # từ giai đoạn 3, quá bấy nhiêu vòng không đọc được máu thì coi như máu thấp
 
@@ -142,6 +144,7 @@ class InGameBrain:
     _econ_augments: int = 0  # số lõi cho vàng đã lấy trong trận  # tướng vừa nhận món '?'
     _swapped: set[tuple[int, int]] = field(default_factory=set)  # ô bàn cờ đã đổi tướng trong vòng này
     _swap_round: tuple[int, int] | None = None
+    _board_full_round: tuple[int, int] | None = None  # vòng mà game báo bàn đã đủ quân
     _swap_sell: tuple | None = None  # (ô chờ, tướng lấp vừa bị thay, tướng lên, sao tướng lên, ô bàn, vòng)
 
     def __post_init__(self) -> None:
@@ -210,6 +213,7 @@ class InGameBrain:
         self._bench_items_logged = -1
         self._swapped.clear()
         self._swap_sell = None
+        self._board_full_round = None
         self._econ_augments = 0
         self._active_key = None
         self.active = self.cfg
@@ -328,7 +332,7 @@ class InGameBrain:
         self._prune_board_names()
         self._check_pending_buy(st)
         if not transition:
-            self._check_pending_place(st)
+            self._check_pending_place(st, image)
         self._check_pending_spend(st)
         now = self.clock()
         # Có quân địch/quái trên bàn = đang giao tranh (kể cả khi shop mở che mất chữ Combat):
@@ -337,7 +341,7 @@ class InGameBrain:
 
         # Shop che bảng máu: lâu chưa đọc được máu thì để shop đóng thêm một lúc cho bot đọc đã.
         # Chưa biết tên mình thì cũng để shop đóng một lúc mỗi vòng cho bot học tên.
-        hp_waiting = self.own_name is None or now - self._hp_ok_at >= HP_STALE_S
+        hp_waiting = self.own_name is None or now - self._hp_ok_at >= HP_STALE_S or self._hp_pending()
         if hp_waiting:
             if self._hp_wait != st.round:
                 self._hp_wait, self._hp_wait_start = st.round, now  # chờ tối đa một lần mỗi vòng
@@ -479,7 +483,11 @@ class InGameBrain:
 
         `planning`: đang vòng chuẩn bị (chưa giao tranh), số máu là máu đầu vòng, dùng để suy chuỗi."""
         stale = now - self._hp_ok_at >= HP_STALE_S
-        if now - self._last_hp_read < HP_INTERVAL_S and not (stale and not st.shop_open):
+        # Trận thử 12: mỗi vòng chỉ đọc được 1 lần (shop đóng vài giây), mà số máu phải đọc ra giống nhau 2–3
+        # lần mới được nhận, nên từ 3-5 trở đi không lần nào được nhận và bot chết với 31 vàng. Đang có số
+        # chưa xác nhận thì đọc lại ngay nhịp sau, không chờ 8 giây.
+        interval = HP_RETRY_S if self._hp_pending() else HP_INTERVAL_S
+        if now - self._last_hp_read < interval and not (stale and not st.shop_open):
             st.hp = self._hp_for_rules(st)
             return
         if self.own_name is None:
@@ -510,6 +518,10 @@ class InGameBrain:
                     if (res := self.streak.observe(st.round, hp)) is not None:
                         explain.info("[%s] Vòng trước %s: %s", st.round_text, "thắng" if res == "win" else "thua", self.streak.text)
         st.hp = self._hp_for_rules(st)
+
+    def _hp_pending(self) -> bool:
+        """Vừa đọc được một số máu khác số đang tin mà chưa đủ lần đọc để xác nhận."""
+        return self._hp_raw is not None and self._hp_raw != self.hp
 
     def _save_name(self) -> None:
         if self.name_file is None or not self.own_name:
@@ -547,10 +559,14 @@ class InGameBrain:
         mà chết. Từ giai đoạn 4, nếu đã nhiều vòng không đọc được máu thì coi như máu thấp để còn roll."""
         if st.round and st.round[0] >= 3:
             last = self._hp_round or (3, 1)
-            blind = (st.round[0] - last[0]) * 7 + st.round[1] - last[1] >= HP_BLIND_ROUNDS
-            if blind:
+            blind = (st.round[0] - last[0]) * 7 + st.round[1] - last[1]
+            if blind >= HP_BLIND_ROUNDS:
                 low = self.cfg.economy.low_hp
-                return low if self.hp is None else min(self.hp, low)
+                if self.hp is None:
+                    return low
+                # Không đọc được thì tính theo hướng xấu: mỗi vòng mù coi như thua một trận (trận thử 12:
+                # máu thật tụt tới 0 mà bot vẫn tưởng còn 45 nên giữ 30 vàng).
+                return max(1, min(low, self.hp - blind * HP_BLIND_LOSS.get(st.round[0], 15)))
         return self.hp
 
     def _spend(self, st: GameState, executor: Executor) -> str | None:
@@ -638,7 +654,14 @@ class InGameBrain:
         self._buy_blocked = False  # vừa có chỗ trống thật
         return f"sell:{slot}"
 
-    def _check_pending_place(self, st: GameState) -> None:
+    def _team_full_toast(self, image: np.ndarray) -> bool:
+        read = getattr(self.reader, "read_toast", None)
+        if read is None:
+            return False
+        text = read(image).lower()
+        return "exceed" in text or "team size" in text
+
+    def _check_pending_place(self, st: GameState, image: np.ndarray | None = None) -> None:
         if self._pending_place is None:
             return
         hex_, before, slot, name = self._pending_place
@@ -648,6 +671,16 @@ class InGameBrain:
         # tới khi game báo quá số quân (45 lần kéo một trận). Thanh máu ở ô chờ nguồn thì không báo nhầm: còn
         # thanh máu ở đó nghĩa là tướng chưa đi. Chỉ coi là hỏng khi cả hai cùng nói vậy.
         still_there = st.enemies == 0 and slot < len(st.bench) and st.bench[slot]
+        if image is not None and self._team_full_toast(image):
+            # Game báo "You can't exceed the maximum team size": bàn đã đủ quân, tướng vừa kéo vẫn ở hàng chờ.
+            log.info("Game báo bàn đã đủ quân: thôi đặt tướng trong vòng này (sổ bàn %d)", len(self.board_names) - 1)
+            self.board_names.pop(hex_, None)
+            self._blocked_hexes.discard(hex_)
+            if name:
+                self.roster.bench[slot] = name
+            self._board_full_round = st.round or self._board_round
+            self._board_est = max(self._board_est - 1, st.board_units, st.level or 0)
+            return
         if st.board_units <= before and still_there:
             log.info("Đặt tướng lên ô %s không ăn (bàn vẫn %d tướng, ô chờ %d còn tướng)", hex_, st.board_units, slot + 1)
             self._blocked_hexes.add(hex_)
@@ -664,6 +697,8 @@ class InGameBrain:
         # (trận thử: thanh máu bị che, bot kéo 10 lần liền ở cấp 7).
         if not st.bench or max(st.board_units, self._board_est, len(self.board_names)) >= level:
             return None
+        if self._board_full_round is not None and self._board_full_round == (st.round or self._board_round):
+            return None  # game vừa báo bàn đã đủ quân
         try:
             hexes = self.layout.raw("board.hexes")
         except KeyError:

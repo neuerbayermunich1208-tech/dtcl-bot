@@ -408,7 +408,46 @@ def test_blind_hp_from_stage_three_counts_as_low() -> None:
     assert b._hp_for_rules(st(round=(3, 4))) == b.cfg.economy.low_hp  # trận thử 7: mù máu từ 3-3
     b.hp, b._hp_round = 80, (4, 1)
     assert b._hp_for_rules(st(round=(4, 2))) == 80
-    assert b._hp_for_rules(st(round=(4, 5))) == b.cfg.economy.low_hp
+    # mù 4 vòng ở giai đoạn 4: tính theo hướng xấu, mỗi vòng coi như mất 12 máu (80 - 48 = 32)
+    assert b._hp_for_rules(st(round=(4, 5))) == 32
+    b.hp, b._hp_round = 45, (3, 5)
+    assert b._hp_for_rules(st(round=(4, 2))) == 1  # trận thử 12: mù từ 3-5, tới 4-2 phải coi như sắp bị loại
+
+
+def test_unconfirmed_hp_is_reread_quickly_and_keeps_shop_closed() -> None:
+    s = st(round=(3, 6), shop_open=False, board_units=5, level=5, gold=0)
+    b = brain(s, [])
+    b.own_name = "me"
+    reader = HpReader(s, 40)
+    b.reader = reader  # type: ignore[assignment]
+    b.hp, b._hp_raw, b._hp_raw_n = 62, 62, 2
+    t = [100.0]
+    b.clock = lambda: t[0]
+    ex = DryRunExecutor()
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) != "open_shop"  # lần đọc 1: 40, chưa xác nhận
+    assert b.hp == 62 and b._hp_pending()
+    t[0] += 1.1
+    assert b(Screen.PLANNING, BLANK, ex, b.layout) == "open_shop"  # lần đọc 2 ngay sau 1 giây: nhận 40, mở shop
+    assert b.hp == 40 and reader.calls == 2
+
+
+def test_team_full_toast_stops_placing_and_keeps_name() -> None:
+    class ToastReader(FakeReader):
+        def read_toast(self, image: np.ndarray) -> str:
+            return "You can't exceed the maximum team size. To increase your team size, buy XP!"
+
+    s = st(round=(4, 5), level=7, board_units=5, bench=[True] + [False] * 8, gold=0)
+    b = brain(s, [])
+    b.reader = ToastReader(s)  # type: ignore[assignment]
+    b.own_name, b._hp_ok_at = "me", 1e12
+    b.roster.bench[0] = "Zoe"
+    b.board_names[(0, 3)] = "Zoe"
+    b._pending_place = ((0, 3), 5, 0, "Zoe")
+    ex = DryRunExecutor()
+    act = b(Screen.PLANNING, BLANK, ex, b.layout)
+    assert not act.startswith("place")
+    assert (0, 3) not in b.board_names and b.roster.bench[0] == "Zoe"
+    assert b._board_full_round == (4, 5)
 
 
 # ---- trận thử đợt 1: lõi lạ, bán tướng 2 sao, món '?' nằm phí, kéo tướng lên bàn liên tục --------

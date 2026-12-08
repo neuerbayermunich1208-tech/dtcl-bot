@@ -107,6 +107,8 @@ item_bench:
     - [0.096, 0.557]
 # Thả tướng vào đây để bán: khi đang cầm tướng, hai góc dưới (nút Buy XP và ô vàng) thành thùng rác "1g".
 # Đo trên máy thật 2026-12-08; thả vào khu shop phía trên KHÔNG bán được.
+# Thông báo giữa màn hình (đo trên ảnh thật trận 11: "You can't exceed the maximum team size...")
+toast: [0.195, 0.66, 0.61, 0.07]
 sell_drop: [0.955, 0.89]
 
 # Vùng tìm quả cầu đồ rơi trên bàn cờ (bỏ cột bệ đồ bên trái).
