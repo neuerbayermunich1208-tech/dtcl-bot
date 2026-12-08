@@ -69,6 +69,19 @@ Nguồn: seemeta.com/en/tft/set-19/best-comps, seemeta.com/en/tft/set-19/tier-li
 5. Tháo đồ tạm khi chủ lực lên sân, rồi ghép đồ.
 6. Mua XP hoặc roll theo kinh tế.
 
+## 7. Flowchart mùa 19 (Wasianiverson, tóm tắt tiếng Việt của Cá Nóc TFT, patch 19.1)
+
+Nguồn: video "FLOWCHART LEO RANK MÙA 19" (youtube.com/watch?v=CPQrwzmMTzc), đọc qua phụ đề, không tải video.
+
+| Nguyên tắc | Bot |
+|---|---|
+| Mở đầu Ziggs 2 sao + Kobuko → về Ahri Alune (bài mạnh nhất) | **mới**: Ziggs, Kobuko là tướng giữ đầu trận của Ahri Alune |
+| Đang thua chuỗi thì chốt một bài, không đổi qua lại | **mới**: từ giai đoạn 3, thua liền 3 trận thì khóa bài đang theo |
+| Qiyana reroll mạnh nhưng bị đánh giá thấp; mở đầu Qiyana + Gnar | **mới**: hạng A, Gnar giữ đầu trận |
+| Gnar/Yunara + Cuồng Đao → Vayne/Jinx; 2 Đồ Tể → Graves | chưa (bot chưa đọc được đồ hoàn chỉnh trên bệ) |
+| Fast 9 Zeri Vlad (cần kích Smeech) | chưa có file bài |
+| Tránh Bitpop, Rock + Virus, Sona cấp 10, Yasuo/Yone, K/DA | bot không có các bài này |
+
 ## Nguồn
 
 - https://seemeta.com/en/tft/set-19/best-comps , https://seemeta.com/en/tft/set-19/tier-list

@@ -729,3 +729,17 @@ def test_stale_board_names_dropped_so_bot_places_more() -> None:
     for _ in range(3):
         b._reconcile_board(s)
     assert (3, 6) not in b.board_names and len(b.board_names) == 5
+
+
+def test_planner_locks_comp_on_lose_streak() -> None:
+    from collections import Counter
+
+    a, b_ = comp("a", "S", Jinx=True), comp("b", "B", Vi=True)
+    p = CompPlanner([a, b_])
+    p.update((3, 1), Counter(), [])
+    assert p.current is a
+    many_vi = Counter({"Vi": 3})
+    p.update((3, 2), many_vi, [], streak=-3)
+    assert p.current is a  # thua chuỗi 3: chốt bài
+    p.update((3, 3), many_vi, [], streak=0)
+    assert p.current is b_

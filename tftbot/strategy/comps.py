@@ -177,6 +177,7 @@ class CompPlanner:
     comps: list[Comp]
     margins: dict[int, float] = field(default_factory=lambda: {2: 2.0, 3: 3.0, 4: 6.0})
     lock_stage: int = 5  # từ giai đoạn này không đổi bài nữa
+    lose_lock: int = 3   # từ giai đoạn 3, thua liền bấy nhiêu trận thì chốt bài đang theo (không đổi qua lại)
     current: Comp | None = None
     _last_round: tuple[int, int] | None = None
 
@@ -191,8 +192,13 @@ class CompPlanner:
             return float("inf")
         return self.margins.get(stage, min(self.margins.values()) if stage < min(self.margins) else 6.0)
 
-    def update(self, rnd: tuple[int, int] | None, owned: Counter, shop: Iterable[str | None]) -> Comp | None:
-        """Gọi mỗi nhịp; chỉ chấm lại khi sang vòng mới (hoặc chưa có bài)."""
+    def update(
+        self, rnd: tuple[int, int] | None, owned: Counter, shop: Iterable[str | None], streak: int = 0
+    ) -> Comp | None:
+        """Gọi mỗi nhịp; chỉ chấm lại khi sang vòng mới (hoặc chưa có bài).
+
+        `streak` < 0 là chuỗi thua. Flowchart của người chơi giỏi: đang thua chuỗi thì chốt một bài mạnh,
+        không đổi qua lại (đổi bài lúc thua chuỗi tốn vàng và máu)."""
         if not self.comps:
             return None
         if self.current is not None and rnd == self._last_round:
@@ -215,6 +221,12 @@ class CompPlanner:
             explain.info("[%s] Chọn bài %s (điểm %.1f): %s", rnd_text, best.comp.name, best.score, why)
             return self.current
         cur = next(s for s in scores if s.comp.key == self.current.key)
+        locked = stage >= 3 and self.lose_lock > 0 and -streak >= self.lose_lock
+        if best.comp.key != self.current.key and locked:
+            if best.score > cur.score + self.margin(stage):
+                explain.info("[%s] Thua chuỗi %d: chốt bài %s, không đổi sang %s", rnd_text, -streak,
+                             self.current.name, best.comp.name)
+            return self.current
         if best.comp.key != self.current.key and best.score > cur.score + self.margin(stage):
             explain.info(
                 "[%s] Đổi bài %s (%.1f) -> %s (%.1f): %s",

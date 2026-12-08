@@ -1,5 +1,5 @@
 name: Renegade Qiyana Reroll
-tier: B
+tier: A  # flowchart Wasianiverson: mạnh nhưng bị đánh giá thấp
 profile: reroll_6
 requires: {Qiyana: 2}
 units:
@@ -10,6 +10,6 @@ units:
   Ekko:      {role: tank, pos: [1, 4]}
   "K'Sante": {role: tank, pos: [2, 4]}
   Kennen:    {role: support, pos: [4, 4]}
-early: [Qiyana, Gragas, Kennen]
+early: [Qiyana, Gnar, Gragas, Kennen]
 components: [sparring_gloves, bf_sword, chain_vest, negatron_cloak]
 augments: []

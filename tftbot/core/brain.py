@@ -169,7 +169,7 @@ class InGameBrain:
     def _refresh_active(self, st: GameState) -> GameConfig:
         """Cộng tướng của bài đang theo vào danh sách muốn mua và dùng hồ sơ kinh tế của bài."""
         if self.planner is not None:
-            self.planner.update(st.round, self.roster.owned, st.shop)
+            self.planner.update(st.round, self.roster.owned, st.shop, self.streak.streak)
         comp = self.comp
         stage = st.round[0] if st.round else 1
         key = (comp.key if comp else None, stage <= 3)

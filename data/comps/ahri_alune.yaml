@@ -11,7 +11,8 @@ units:
   Viego:     {role: support, pos: [2, 6]}
   Malzahar:  {role: support, pos: [4, 2]}
   Dr. Mundo: {role: tank, pos: [1, 6]}
-early: [Neeko, Lux, Elise, Annie, Ekko]
+# Flowchart Wasianiverson (Cá Nóc TFT, 19.1): mở đầu Ziggs 2 sao + Kobuko rồi chuyển sang Ahri Alune.
+early: [Ziggs, Kobuko, Neeko, Lux, Elise, Annie, Ekko]
 components: [rod, tear, chain_vest, sparring_gloves]
 augments: [Glass Cannon, Staffsmith, Caster Apprentice, Cybernetic Uplink, Commerce Core, Wand Overflow,
            Cry Me a River, Hold the Line]
