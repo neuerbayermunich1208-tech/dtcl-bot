@@ -215,8 +215,9 @@ def test_game_started_without_confirmed_normal_is_not_played() -> None:
 
     flow, ex, clock, _ = _flow()
     flow.mode_reader = lambda img: ""
+    assert step(flow, Screen.LOADING).action == "wait"   # có thể là màn tải lúc mở game (09/12 11:45)
     with pytest.raises(ModeRefused, match="Normal"):
-        step(flow, Screen.LOADING)
+        step(flow, Screen.CAROUSEL)
     # đọc ra NORMAL ở màn chấp nhận thì trận đó chơi bình thường; hết trận phải đọc lại
     flow, ex, clock, finished = _flow()
     flow.mode_reader = lambda img: "NORMAL"
@@ -229,3 +230,58 @@ def test_game_started_without_confirmed_normal_is_not_played() -> None:
     flow.mode_confirmed = False
     with pytest.raises(ModeRefused):
         step(flow, Screen.CAROUSEL)
+
+
+def test_mode_read_on_unrecognised_screen_before_the_game() -> None:
+    """09/12 11:45: màn sảnh/hàng chờ không nhận ra 17 giây rồi vào trận; vẫn phải đọc được chữ chế độ."""
+    from tftbot.core.state import ModeRefused
+
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: "NORMAL"
+    assert step(flow, Screen.UNKNOWN).action == "wait"
+    assert flow.mode_confirmed
+    step(flow, Screen.LOADING)                       # trận Normal: chơi bình thường
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: "RANKED"
+    with pytest.raises(ModeRefused, match="Xếp hạng"):
+        step(flow, Screen.UNKNOWN)
+    # đã xác nhận Normal rồi đổi sang Xếp hạng ở màn chưa nhận ra: vẫn dừng
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: "NORMAL"
+    step(flow, Screen.UNKNOWN)
+    flow.mode_reader = lambda img: "RANKED"
+    clock.t += 2
+    with pytest.raises(ModeRefused):
+        step(flow, Screen.UNKNOWN)
+    # đọc không ra thì không xác nhận; vào trận vẫn bị từ chối
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: ""
+    step(flow, Screen.UNKNOWN)
+    step(flow, Screen.LOADING)
+    with pytest.raises(ModeRefused, match="Normal"):
+        step(flow, Screen.PLANNING)
+    # trong trận: không đọc thử (màn trong trận không có chữ chế độ)
+    flow, ex, clock, _ = _flow()
+    flow.mode_reader = lambda img: "NORMAL"
+    step(flow, Screen.ACCEPT)
+    step(flow, Screen.PLANNING)
+    calls = []
+    flow.mode_reader = lambda img: calls.append(1) or "RANKED"
+    clock.t += 5
+    step(flow, Screen.UNKNOWN)
+    assert not calls
+
+
+def test_game_boot_loading_bar_then_normal_lobby_is_played() -> None:
+    """09/12 11:45: MuMu vừa mở, thanh tải lúc khởi động game bị nhận là màn tải trận."""
+    flow, ex, clock, _ = _flow()
+    texts = iter(["", "", "NORMAL"])
+    flow.mode_reader = lambda img: next(texts, "NORMAL")
+    assert step(flow, Screen.UNKNOWN).action == "wait"
+    assert step(flow, Screen.LOADING).action == "wait"
+    clock.t += 2
+    step(flow, Screen.UNKNOWN)
+    assert step(flow, Screen.MODE_SELECT).action == "tap:buttons.find_match"
+    step(flow, Screen.ACCEPT)
+    step(flow, Screen.LOADING)
+    step(flow, Screen.PLANNING)                     # đã đọc ra Normal: chơi
