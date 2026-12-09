@@ -19,7 +19,9 @@ class FakeClient:
         return np.zeros((720, 1280, 3), np.uint8)
 
 
-def test_run_bot_stops_on_controls(tmp_path: Path):
+def test_run_bot_stops_on_controls(tmp_path: Path, monkeypatch):  # type: ignore[no-untyped-def]
+    # màn "không rõ" có đọc thử chữ chế độ (nạp OCR mất ~1 giây): thay bằng hàm đọc giả cho nhanh
+    monkeypatch.setattr("tftbot.app.make_mode_reader", lambda layout, brain: (lambda img: ""))
     cfg = BotConfig()
     cfg.game.enabled = False  # không nạp OCR cho nhanh
     cfg.flow.tick_s = 0.01

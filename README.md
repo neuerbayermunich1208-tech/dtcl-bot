@@ -15,8 +15,8 @@ Thiết kế tổng thể: xem tài liệu đề xuất kiến trúc (Bước 1)
 | M1 | Kết nối ADB, chụp màn hình, tool calibrate | xong |
 | M2 | Nhận diện trạng thái, tự vào trận, chấp nhận, chơi lại | xong |
 | M3 | OCR vàng/cấp/shop, mua bán tướng, đưa tướng lên bàn, nhặt đồ rơi, đi chợ | xong |
-| M4 | Kinh tế, lên cấp, roll, ghép sao | đang làm (code xong, chờ chạy thử) |
-| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | chưa |
+| M4 | Kinh tế, lên cấp, roll, ghép sao | xong |
+| M5 | Đồ, vị trí, lõi, chọn đội hình linh hoạt | code xong, đang chạy thử ở Normal |
 | M6 | Đa instance, GUI | chưa |
 
 ## Cài đặt (Windows)
@@ -187,6 +187,108 @@ Luật máu chỉ chạy khi bot đã đọc được máu của mình.
 Ngoài ra bot giữ vàng theo mốc 10 để ăn lãi. Tướng lấp bàn không được làm tụt mốc lãi; tướng muốn mua
 và tướng để lên sao được tụt một mốc. Bấm mua XP hoặc roll mà vàng không giảm thì bot ngừng loại đó tới
 vòng sau. Ghép sao do game tự làm khi đủ 3 bản; bot ưu tiên mua tướng đã có bản để lên sao.
+
+## M5: đội hình meta, chọn lõi, nhật ký giải thích
+
+**Đội hình** nằm trong `data/comps/*.yaml`, mỗi file một bài (xem `data/comps/README.md`): tên, hạng S/A/B/C,
+hồ sơ kinh tế (`fast8`, `reroll_6`...), tướng (vai trò, tướng chính, vị trí, đồ), tướng giữ đầu trận, mảnh đồ
+ưu tiên ở vòng đi chợ, lõi hợp bài, và `requires` cho bài reroll (ví dụ cần sẵn 2 Ziggs mới theo).
+Bot kiểm tra tên tướng/đồ/hồ sơ khi khởi động và báo đủ mọi lỗi một lần.
+
+**Chọn bài theo trận.** Mỗi vòng mới bot chấm điểm mọi bài: hạng bài, mỗi bản tướng chính đã có 3 điểm,
+tướng khác 1,5, tướng giữ đầu trận 1 (tới hết giai đoạn 3), tướng chính đang ở shop 0,5. Đầu trận bot theo bài
+hạng cao; bài khác phải hơn bài đang theo 2 điểm (giai đoạn 2), 3 (giai đoạn 3), 6 (giai đoạn 4) mới đổi;
+từ giai đoạn 5 khóa bài. Bài đang theo quyết định tướng nào cần mua và **kiểu roll** (hồ sơ kinh tế của bài).
+Từ giai đoạn 4, bot không mua cặp tướng lạ ngoài bài nữa (`pairs_any_until_stage: 3`).
+
+**Lõi.** Bot đọc tên 3 thẻ bằng OCR, chọn lõi trong danh sách của bài đang theo, rồi tới danh sách chung
+`data/augments.yaml`; không thẻ nào quen thì chọn thẻ giữa.
+
+**Nhật ký giải thích** (tiếng Việt) ở `logs/<instance>/<ngày>_giai_thich.log`, ví dụ:
+
+```
+[3-1] Chọn bài Choreographer Ahri Alune (điểm 2.0): chưa có tướng nào, chọn bài hạng cao
+[3-1] Mua Annie: tướng giữ đầu trận của bài Choreographer Ahri Alune
+[4-2] Roll: cửa sổ roll 4-2, roll tới còn 20 vàng
+Chọn lõi Commerce Core: lõi mạnh chung cho mọi bài
+```
+
+Tắt đội hình: `game.use_comps: false` (bot quay về danh sách `wanted` như M4).
+
+**Ghép đồ** (`game.combine_items`). Bot đọc bệ đồ bên trái (10 ô, `item_bench` trong layout): ô có khung
+vàng đồng là có đồ, so với ảnh mẫu `assets/templates/items/` để biết mảnh gì. Theo `items` của bài (tướng chủ
+lực trước, rồi tank), khi bệ có đủ 2 mảnh của một món và tướng nhận đang ở trên bàn, bot kéo lần lượt 2 mảnh
+lên tướng đó. Kéo mà mảnh không rời bệ thì ngừng ghép tới vòng sau. Thiếu ảnh mẫu món nào thì bỏ qua món đó
+(hiện còn thiếu kiếm, gậy, xẻng, chảo).
+
+**Ghép đồ tạm.** Chủ lực chưa lên bàn hoặc thiếu mảnh mà bệ đã có từ `items_hold_max` (2) món, hoặc đã tới
+giai đoạn 4, hoặc máu thấp: bot ghép món đủ mảnh cho tướng đang trên bàn. Đồ thủ (giáp, áo choàng, đai) cho
+tank hoặc tướng hàng đầu; đồ công cho chủ lực hoặc tướng hàng sau; ưu tiên món có trong danh sách đồ của bài.
+Không tự ghép ấn (xẻng, chảo).
+
+**Tháo đồ tạm.** Khi chủ lực của bài đã lên sân mà đồ đang nằm trên tướng ngoài bài, bot bán tướng giữ tạm
+(mỗi vòng một tướng); game trả đồ về bệ, rồi bot đưa đồ cho chủ lực. Nếu bệ có Magnetic Remover thì bot dùng nó tháo đồ, không cần bán tướng.
+
+**Xếp vị trí.** Đưa tướng lên bàn thì ưu tiên tướng thuộc bài, đặt đúng ô `pos` của bài; ô đó có người thì
+đặt ô trống gần nhất. Tướng không ghi `pos`: tank đứng hàng đầu, chủ lực hàng cuối.
+
+**Đi chợ.** Mảnh đồ trong `components` của bài được ưu tiên trước bảng `priority` chung.
+
+**Sao và đổi tướng** (`game.swap_upgrades`). Bot đọc thẻ màu bên trái thanh máu: đồng là 1 sao, bạc là 2 sao,
+vàng là 3 sao (3 sao chưa thấy trong trận thử). Khi bàn đã đủ người mà hàng chờ có tướng 2 sao, bot kéo tướng đó
+đè lên tướng 1 sao yếu nhất trên bàn để hai tướng đổi chỗ: ưu tiên thay tướng ngoài bài. Bot không thay tướng
+chính của bài bằng tướng ngoài bài, và không thay tướng đang cầm đồ.
+
+
+## App bot (cửa sổ riêng)
+
+Chạy một lần `Tao_bieu_tuong_Desktop.bat` (hoặc `python -m tftbot shortcut`): ngoài Desktop có biểu tượng "Bot DTCL".
+Bấm đúp biểu tượng là mở app: bảng điều khiển bên dưới trong một cửa sổ riêng (Edge ở chế độ app, không thanh địa chỉ),
+không hiện cửa sổ đen. Đóng cửa sổ là app tắt, bot đang chạy cũng dừng. Không cần mạng: trang và bot chạy ngay trên máy,
+không tải gì từ Internet (chỉ game trong MuMu cần mạng như bình thường). Mở không qua biểu tượng: `python -m tftbot app`.
+
+## Bảng điều khiển (giao diện)
+
+Bấm đúp `Mo_bang_dieu_khien.bat` (hoặc chạy `python -m tftbot panel`), trình duyệt mở trang `http://127.0.0.1:8765`:
+
+- chọn đội hình meta cho trận (xem luôn đội hình đầu, giữa, cuối trận và hệ kích được), hoặc để bot tự chọn;
+- nút Bắt đầu và Dừng, số trận muốn chơi;
+- trạng thái trực tiếp: vòng, vàng, cấp, máu, số quân trên bàn, hàng chờ, bài đang theo;
+- dòng "bot đang làm gì và vì sao";
+- bảng chấm 9 bước cơ bản của trận gần nhất.
+
+Trang chỉ mở được trên chính máy này. Để cửa sổ đen (cửa sổ lệnh) mở trong lúc dùng; đóng nó thì bot dừng.
+
+## Chọn đội hình muốn chơi
+
+```
+python -m tftbot comps                    # danh sách đội hình, hạng, kiểu vận hành, ngày cập nhật
+python -m tftbot run --comp ahri_alune    # chơi đúng bài này cả trận, bot không tự đổi
+```
+
+Hoặc ghi `comp: ahri_alune` trong mục `game` của `config/bot.yaml`. Không chọn (hoặc `--comp auto`) thì bot tự
+chọn bài theo tướng đang có. Khi theo một bài, bot chỉ mua tướng của bài (cộng tướng lấp để giữ máu, sẽ bán khi có
+tướng đúng bài), lên cấp và roll đúng các mốc của bài (`profile`, hoặc `plan` riêng ghi trong file bài), ngoài các
+mốc đó chỉ roll khi máu thấp. Đổi patch thì sửa file trong `data/comps/` và ghi lại `source`, `updated`.
+
+## Bảng chấm bước cơ bản sau mỗi trận
+
+Bot chơi theo luật viết sẵn, không tự học qua từng trận. Muốn biết nó đã chắc các thao tác cơ bản chưa thì
+chấm từ log, không đoán:
+
+```
+python -m tftbot scorecard            # trận cuối trong file log mới nhất
+python -m tftbot scorecard --game 2   # trận thứ 2 trong file
+```
+
+Bảng chấm các mục: đọc được máu, bàn đủ quân theo cấp, không kéo tướng lặp lại, lên cấp đúng mốc, có roll,
+roll/XP không bị chặn nhầm, tiêu hết vàng trước khi bị loại, không bán tướng chưa rõ tên, ghép đồ, đồ không nằm
+phí trên bệ, chọn lõi có căn cứ, biết chuỗi thắng/thua. Quy ước làm việc: bảng chưa đạt hết trong 2 trận liền
+thì chỉ sửa thao tác cơ bản, chưa thêm chiến thuật mới.
+
+Thao tác giữ máu cơ bản (trong `strategy/shop.py` và `InGameBrain._upgrade`): bàn thiếu quân thì mua tướng lấp
+ở mọi giai đoạn (cấp càng cao được mua tướng càng đắt, được tụt một mốc lãi); tìm được tướng đúng bài thì kéo
+lên thay tướng lấp cùng số sao trên bàn, rồi bán tướng lấp 1 sao vừa bị thay.
 
 ## Ảnh màn hình cần chuẩn bị cho M2
 

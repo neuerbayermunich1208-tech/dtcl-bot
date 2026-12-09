@@ -54,6 +54,7 @@ class HumanConfig(_Strict):
     """Hành vi giống người: độ trễ và lệch tọa độ."""
 
     action_delay_ms: tuple[int, int] = (180, 450)
+    quick_delay_ms: tuple[int, int] = (70, 160)   # giữa các lần bấm mua liền nhau (thấy tướng đúng bài là mua ngay)
     tap_jitter_px: int = Field(4, ge=0, le=30)
     think_delay_ms: tuple[int, int] = (600, 1500)
 
@@ -70,6 +71,8 @@ class FlowConfig(_Strict):
     """Nhịp vòng lặp và thời gian chờ tối đa (giây) cho từng màn hình."""
 
     tick_s: float = Field(1.0, gt=0)
+    busy_tick_s: float = Field(0.45, gt=0)   # nhịp ngắn ngay sau khi vừa thao tác trong trận (mua, roll, kéo tướng)
+    roll_tick_s: float = Field(0.25, gt=0)   # nhịp ngay sau khi roll: đủ cho thẻ shop mới hiện ra rồi đọc và mua luôn
     timeouts_s: dict[str, float] = Field(
         default_factory=lambda: {
             "lobby": 30, "mode_pick": 20, "mode_select": 30, "accept": 20, "post_game": 30, "game_over": 60, "popup": 20,
@@ -158,6 +161,7 @@ class EconomyConfig(_Strict):
     enabled: bool = True
     profile: str = "fast8"                # tên hồ sơ trong `profiles` (M5: mỗi đội hình ghi một tên)
     profiles: dict[str, EconomyProfile] = Field(default_factory=_default_profiles)
+    reroll_hunt_keep: int = Field(20, ge=0)  # bài reroll đủ bản chủ lực (hoặc từ 3-5) thì roll xuống mức này
     interest_cap: int = Field(50, ge=0)   # giữ tối đa bấy nhiêu vàng để ăn lãi
     excess_buffer: int = Field(4, ge=0)   # vàng dư hơn interest_cap + mức này thì mới tiêu
     max_level: int = Field(9, ge=1, le=10)
@@ -168,8 +172,11 @@ class EconomyConfig(_Strict):
     # luật máu (mọi hồ sơ; bỏ qua khi chưa đọc được máu)
     panic_hp: int = Field(30, ge=0)       # máu <= mức này: roll xuống tới panic_keep để cứu máu
     panic_keep: int = Field(10, ge=0)
+    allin_hp: int = Field(15, ge=0)       # máu <= mức này: roll hết vàng (hướng dẫn "từ trận thua": ~15 máu thì all-in)
     low_hp: int = Field(50, ge=0)         # máu <= mức này: roll xuống tới low_hp_keep
     low_hp_keep: int = Field(30, ge=0)
+    level_keep_gold: int = Field(30, ge=0)  # từ cấp 6: chỉ mua XP lên cấp nếu lên xong còn ít nhất bấy nhiêu vàng
+    win_streak_min: int = Field(3, ge=0)  # chuỗi thắng từ bấy nhiêu trận (giai đoạn 2–3) thì lên cấp sớm một cấp; 0 = tắt
 
     @model_validator(mode="after")
     def _profile_exists(self) -> "EconomyConfig":
@@ -189,18 +196,34 @@ class GameConfig(_Strict):
     enabled: bool = True                  # false = chỉ điều hướng như M2
     champions_file: str = "data/champions.yaml"
     items_file: str = "data/items.yaml"
-    wanted: list[str] = Field(default_factory=list)  # tên tướng ưu tiên mua (M5 lấy từ đội hình)
+    wanted: list[str] = Field(default_factory=list)  # tên tướng luôn ưu tiên mua (cộng với tướng của bài đang theo)
+    key_units: list[str] = Field(default_factory=list)   # chủ lực / tướng chính của bài: gặp là mua (chỉ cần đủ vàng)
+    three_star: list[str] = Field(default_factory=list)  # tướng săn 3 sao (lấy từ bài đang theo): mua tới đủ 9 bản
+    use_comps: bool = True                # M5: tự chọn đội hình meta trong comps_dir và mua theo bài
+    comps_dir: str = "data/comps"
+    traits_file: str = "data/traits.yaml"  # bảng hệ tộc: mốc kích, tướng thuộc hệ, hàng đứng trước/sau
+    comp: str | None = None               # đội hình người chơi chọn (khóa file hoặc tên); None/"auto" = bot tự chọn theo trận
+    augments_file: str = "data/augments.yaml"
     buy_pairs: bool = True                # mua thêm tướng đã có để lên sao
+    pairs_any_until_stage: int = Field(3, ge=1, le=9)  # sau giai đoạn này chỉ gom sao tướng thuộc bài
     fill_board: bool = True               # đầu trận mua tướng rẻ cho đủ quân
     fill_until_stage: int = Field(3, ge=1, le=9)
     fill_max_cost: int = Field(2, ge=1, le=5)
     reserve_gold: int = Field(0, ge=0)    # luôn giữ lại bấy nhiêu vàng (M4 sẽ tự tính theo lãi)
     place_units: bool = True              # kéo tướng từ hàng chờ lên bàn cờ cho đủ số ô theo cấp
     sell_when_full: bool = True           # hàng chờ đầy thì bán bớt
+    bench_cap: int = Field(6, ge=3, le=9)  # hàng chờ có từ bấy nhiêu tướng thì thôi mua tướng lấp/ngoài bài, bán bớt
+    bench_free_for_holds: int = Field(4, ge=1, le=9)  # tướng giữ chỗ chỉ mua khi hàng chờ còn bấy nhiêu ô trống
+    swap_upgrades: bool = True            # M5: tướng 2 sao ở hàng chờ đổi chỗ với tướng 1 sao trên bàn
+    player_name: str | None = None        # tên mình trong trận (để đọc máu); null = tự học từ nhãn trên linh thú
+    items_hold_max: int = Field(2, ge=0, le=10)  # bệ có từ bấy nhiêu món thì ghép tạm cho tướng đang trên bàn
+    combine_items: bool = True            # M5: ghép đồ cho tướng của bài theo kế hoạch đồ
     pickup_orbs: bool = True
     carousel: bool = True
-    orb_interval_s: float = Field(3.0, gt=0)
+    orb_interval_s: float = Field(1.5, gt=0)   # thấy cầu mới thì bắt đầu lượt nhặt cách lượt trước ít nhất bấy nhiêu giây
+    orb_tick_s: float = Field(0.3, gt=0)       # trong lượt nhặt cầu: nhịp chụp và dò cầu (không đọc chữ)
     open_shop_interval_s: float = Field(4.0, gt=0)
+    look_around: bool = True              # mỗi vòng hạ shop một lần để nhìn cả sân (cầu rơi sau bảng shop, bảng máu)
     economy: EconomyConfig = Field(default_factory=EconomyConfig)
 
 

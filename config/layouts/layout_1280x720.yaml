@@ -62,6 +62,8 @@ ocr_regions:
   level: [0.082, 0.905, 0.034, 0.07]
   xp: [0.02, 0.77, 0.09, 0.045]
   round: [0.31, 0.0, 0.115, 0.055]
+  # Chữ chế độ chơi góc trên trái (NORMAL / RANKED) ở màn chọn chế độ, hàng chờ, chấp nhận trận, hết trận.
+  mode_label: [0.075, 0.025, 0.13, 0.065]
 
 # Bảng người chơi bên phải (tên + máu, không gồm ảnh đại diện). Bảng xếp theo máu nên dòng của
 # mình đổi chỗ: bot tìm dòng có tên mình (học từ nhãn trên đầu linh thú) rồi đọc số bên dưới.
@@ -91,11 +93,37 @@ board:
     - [[0.2970, 0.555], [0.3783, 0.555], [0.4596, 0.555], [0.5409, 0.555], [0.6222, 0.555], [0.7035, 0.555], [0.7848, 0.555]]
     - [[0.2560, 0.645], [0.3373, 0.645], [0.4186, 0.645], [0.4999, 0.645], [0.5812, 0.645], [0.6625, 0.645], [0.7438, 0.645]]
     - [[0.2970, 0.735], [0.3783, 0.735], [0.4596, 0.735], [0.5409, 0.735], [0.6222, 0.735], [0.7035, 0.735], [0.7848, 0.735]]
+# M5: bệ đồ bên trái, 2 cột x 5 ô; thứ tự cột trái trên xuống rồi cột phải (đo trên máy thật, notes_m5.md).
+item_bench:
+  size: 0.0375   # cạnh vùng so ảnh mẫu (48 px ở 1280 rộng)
+  slots:
+    - [0.039, 0.176]
+    - [0.039, 0.271]
+    - [0.039, 0.365]
+    - [0.039, 0.461]
+    - [0.039, 0.557]
+    - [0.096, 0.176]
+    - [0.096, 0.271]
+    - [0.096, 0.365]
+    - [0.096, 0.461]
+    - [0.096, 0.557]
 # Thả tướng vào đây để bán: khi đang cầm tướng, hai góc dưới (nút Buy XP và ô vàng) thành thùng rác "1g".
 # Đo trên máy thật 2026-12-08; thả vào khu shop phía trên KHÔNG bán được.
+# Thông báo giữa màn hình (đo trên ảnh thật trận 11: "You can't exceed the maximum team size...")
+toast: [0.19, 0.655, 0.62, 0.075]
 sell_drop: [0.955, 0.89]
+# Chạm vào đây để hạ bảng shop (bảng shop che nửa trên sân): nền sân bên phải bàn cờ, không có tướng hay nút nào.
+# Đo trên 6 ảnh thật 2026-12-08: [0.84, 0.62] chỉ cách dòng cuối bảng người chơi ~40 px (chạm trúng tên là camera sang
+# bàn người khác) và nằm trong bảng thông tin tướng khi bảng đó mở; [0.84, 0.70] là nền nước ở cả 6 ảnh.
+look_tap: [0.84, 0.70]
 
 # Vùng tìm quả cầu đồ rơi trên bàn cờ (bỏ cột bệ đồ bên trái).
-orb_roi: [0.26, 0.12, 0.56, 0.70]
+orb_roi: [0.165, 0.10, 0.69, 0.74]   # nới sang hai bên: ngọc hay rơi sát mép trái sân (ảnh thật 2-5, 3-1)
 # Vùng tìm tướng ở vòng đi chợ.
 carousel_roi: [0.18, 0.05, 0.64, 0.75]
+
+# Chọn lõi (M5): vùng tên 3 thẻ lõi để đọc OCR, và điểm bấm chọn từng thẻ (trái, giữa, phải).
+augment:
+  titles: [[0.152, 0.455, 0.2, 0.04], [0.4, 0.455, 0.2, 0.04], [0.648, 0.455, 0.2, 0.04]]
+  cards: [[0.252, 0.556], [0.5, 0.556], [0.748, 0.556]]
+  rerolls: [[0.2516, 0.85], [0.5, 0.85], [0.748, 0.85]]   # nút quay lại dưới mỗi thẻ (đo trên augment_1.png)

@@ -1,0 +1,32 @@
+name: Juggernaut Karthus
+tier: B
+profile: reroll_6
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.74, tỉ lệ chọn 0.03, tỉ lệ thắng 7.6%, kiểu lvl 6, độ khó Medium. Cấp kết thúc: Lvl 7 28.2% Lvl 8 41.5% Lvl 9 14.6% Lvl 10 2.0%.
+requires: {Karthus: 2}
+three_star: [Karthus, Annie]   # tướng săn 3 sao: mua mọi bản, không bán khi chưa đủ 9
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Karthus:    {role: carry, core: true, pos: [4, 7], items: [Jeweled Gauntlet, Spear of Shojin, Striker's Flail]}
+  Annie:      {role: tank, core: true, pos: [1, 4], items: [Crownguard, Gargoyle Stoneplate, Spirit Visage]}
+  Olaf:       {role: tank, pos: [1, 1]}
+  Braum:      {role: tank, pos: [1, 2]}
+  Yorick:     {role: tank, pos: [1, 3]}
+  Zac:        {role: tank, pos: [1, 5]}
+  Taric:      {role: tank, pos: [1, 6]}
+  Graves:     {role: support, pos: [3, 3]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Olaf, Annie, Karthus, Seraphine]
+  5: [Gnar, Olaf, Annie, Karthus, Seraphine]
+  6: [Olaf, Annie, Gragas, Karthus, Seraphine, Yorick]
+  7: [Olaf, Taric, Annie, Karthus, Braum, Yorick, Zac]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 3-1, cấp 6 ở 3-3, cấp 7 ở 5-1, cấp 8 ở 5-5, cấp 9 ở 6-5. Roll chính ở cấp 6 vòng 3-3 (trung bình 44.0 vàng).
+plan: {level_plan: {"2-1": 4, "3-1": 5, "3-3": 6, "5-1": 7, "5-5": 8, "6-5": 9}, roll_down: {}, slow_roll: {start: 3-3, end: 5-1, keep: 50}, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [sparring_gloves, rod, tear, giants_belt]
+augments: []

@@ -1,0 +1,32 @@
+name: Bodyguard Jax
+tier: A
+profile: reroll_6
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.49, tỉ lệ chọn 0.22, tỉ lệ thắng 14.0%, kiểu lvl 6, độ khó Medium. Cấp kết thúc: Lvl 7 31.4% Lvl 8 34.4% Lvl 9 19.2% Lvl 10 1.6%.
+requires: {Jax: 2}
+three_star: [Jax, Renata Glasc]   # tướng săn 3 sao: mua mọi bản, không bán khi chưa đủ 9
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Jax:             {role: carry, core: true, pos: [2, 1], items: [Bloodthirster, Spear of Shojin, Titan's Resolve]}
+  Renata Glasc:    {role: carry, core: true, pos: [4, 1], items: [Archangel's Staff, Blue Buff, Hextech Gunblade]}
+  Nasus:           {role: tank, core: true, pos: [1, 2], items: [Crownguard, Spirit Visage, Warmog's Armor]}
+  Garen:           {role: tank, pos: [1, 3]}
+  Leona:           {role: tank, pos: [1, 4]}
+  "K'Sante":       {role: tank, pos: [1, 5]}
+  Kennen:          {role: tank, pos: [1, 6]}
+  Lillia:          {role: tank, pos: [1, 7]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Lillia, Jax, Nasus, Seraphine]
+  5: [Kennen, Lillia, Jax, Nasus, Seraphine]
+  6: [Kennen, Lillia, Jax, Nasus, Renata Glasc, K'Sante]
+  7: [Kennen, Lillia, Jax, Nasus, Renata Glasc, K'Sante, Leona]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 3-1, cấp 6 ở 3-2, cấp 7 ở 5-1, cấp 8 ở 5-5, cấp 9 ở 6-5. Roll chính ở cấp 6 vòng 3-2 (trung bình 43.4 vàng).
+plan: {level_plan: {"2-1": 4, "3-1": 5, "3-2": 6, "5-1": 7, "5-5": 8, "6-5": 9}, roll_down: {}, slow_roll: {start: 3-2, end: 5-1, keep: 50}, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [bf_sword, tear, chain_vest, negatron_cloak]
+augments: []

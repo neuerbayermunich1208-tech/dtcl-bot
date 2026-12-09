@@ -27,11 +27,19 @@ def setup_logging(level: str = "INFO", log_dir: str = "logs", instance: str = "m
     for h in list(root.handlers):
         root.removeHandler(h)
     console = logging.StreamHandler()
-    console.setFormatter(logging.Formatter(_FORMAT, "%H:%M:%S"))
+    # có mili giây: bảng chấm đo khoảng cách giữa hai thao tác (roll -> mua) từ log màn hình lưu lại
+    console.setFormatter(logging.Formatter(_FORMAT.replace("%(asctime)s", "%(asctime)s.%(msecs)03d"), "%H:%M:%S"))
     root.addHandler(console)
     filehandler = logging.FileHandler(logfile, encoding="utf-8")
     filehandler.setFormatter(logging.Formatter(_FORMAT))
     root.addHandler(filehandler)
+    # Nhật ký giải thích (M5): vì sao bot chọn bài, mua, roll, lên cấp. Đọc lại sau trận để học.
+    explain = logging.getLogger("tftbot.explain")
+    for h in list(explain.handlers):
+        explain.removeHandler(h)
+    explainfile = logging.FileHandler(folder / f"{datetime.now():%Y-%m-%d}_giai_thich.log", encoding="utf-8")
+    explainfile.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%H:%M:%S"))
+    explain.addHandler(explainfile)
     return folder
 
 

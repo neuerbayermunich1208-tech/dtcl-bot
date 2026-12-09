@@ -87,13 +87,43 @@ def test_no_decision_without_gold_or_when_disabled() -> None:
 def test_buys_keep_interest_but_core_units_may_dip_one_step() -> None:
     cfg = GameConfig(wanted=["Syndra"])
     roster = Roster()
-    # 31 vàng: giữ 30. Tướng lấp bàn (Zoe 1 vàng) được mua vì còn 30; tướng muốn (Syndra 3) tụt về 28 >= 20.
-    plan = plan_buys(st(gold=31, round=(2, 3), level=4, board_units=2, shop=["Zoe", "Syndra", None, None, None]),
+    # 31 vàng: giữ 30. Mua Syndra xong là đủ quân: tướng muốn (Syndra 3) được tụt về 28 >= 20, tướng lấp (Zoe) thì không.
+    plan = plan_buys(st(gold=31, round=(2, 3), level=4, board_units=3, shop=["Zoe", "Syndra", None, None, None]),
                      roster, cfg, CHAMPS)
     assert plan == [1]
-    plan = plan_buys(st(gold=34, round=(2, 3), level=4, board_units=2, shop=["Zoe", "Syndra", None, None, None]),
+    plan = plan_buys(st(gold=34, round=(2, 3), level=4, board_units=3, shop=["Zoe", "Syndra", None, None, None]),
                      roster, cfg, CHAMPS)
     assert plan == [1, 0]
+    # Bàn thiếu quân (2 tướng ở cấp 4): tướng lấp cũng được tụt một mốc lãi, giữ máu quan trọng hơn 1 vàng lãi.
+    plan = plan_buys(st(gold=31, round=(2, 3), level=4, board_units=2, shop=["Zoe", "Syndra", None, None, None]),
+                     roster, cfg, CHAMPS)
+    assert plan == [1, 0]
+
+
+def test_fills_short_board_at_any_stage_with_stronger_units() -> None:
+    cfg = GameConfig(wanted=["Nobody"])
+    shop = ["Zoe", "Jax", "Syndra", None, None]  # 1, 2, 3 vàng
+    # giai đoạn 4, cấp 6, bàn 4 + chờ 0: thiếu quân -> mua tướng mạnh nhất trong mức giá (<= 3 vàng) trước
+    plan = plan_buys(st(gold=40, round=(4, 2), level=6, board_units=4, shop=shop), Roster(), cfg, CHAMPS)
+    assert plan == [2, 1]  # đủ 6 quân thì thôi
+    # đủ quân rồi thì không mua tướng lấp nữa
+    assert plan_buys(st(gold=40, round=(4, 2), level=6, board_units=6, shop=shop), Roster(), cfg, CHAMPS) == []
+    # cấp 4: chỉ lấp bằng tướng <= 2 vàng
+    plan = plan_buys(st(gold=40, round=(4, 2), level=4, board_units=2, shop=shop), Roster(), cfg, CHAMPS)
+    assert plan == [1, 0]
+
+
+def test_buys_last_copy_for_two_star_filler_on_board() -> None:
+    cfg = GameConfig(wanted=["Nobody"])
+    roster = Roster()
+    roster.owned["Jax"] = 2
+    s = st(gold=30, round=(4, 2), level=6, board_units=6, shop=["Jax", "Zoe", None, None, None])
+    # bản thứ ba là lên 2 sao ngay: luôn mua, dù tướng đang ở bàn hay hàng chờ, dù không thuộc bài
+    assert plan_buys(s, roster, cfg, CHAMPS) == [0]
+    assert plan_buys(s, roster, cfg, CHAMPS, on_board={"Jax"}) == [0]
+    # kể cả khi hàng chờ đầy (game tự ghép, không tốn ô) và đang giữ mốc lãi
+    full = st(gold=30, round=(4, 2), level=6, board_units=6, bench=[True] * 9, shop=["Jax", "Zoe", None, None, None])
+    assert plan_buys(full, roster, cfg, CHAMPS) == [0]
 
 
 def test_bad_round_key_rejected(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -126,7 +156,14 @@ class NoOrbs:
 
 def brain_with(states: list[GameState]) -> InGameBrain:
     layout = load_layout((1280, 720))
-    return InGameBrain(layout, SeqReader(states), GameConfig(), CHAMPS, [], orbs=NoOrbs())  # type: ignore[arg-type]
+    t = [0.0]
+
+    def clock() -> float:  # mỗi lần hỏi giờ trôi 0,5 giây: shop giả không đổi sau roll nên phải chờ đủ lâu
+        t[0] += 0.5
+        return t[0]
+
+    return InGameBrain(layout, SeqReader(states), GameConfig(look_around=False), CHAMPS, [], orbs=NoOrbs(),  # type: ignore[arg-type]
+                       clock=clock)
 
 
 def test_brain_buys_xp_with_excess_gold() -> None:
@@ -261,3 +298,31 @@ def test_low_hp_rolls_down_to_30_instead_of_holding_50() -> None:
     assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=80), cfg) is None
     assert decide_spend(st(gold=50, level=6, round=(3, 4), hp=None), cfg) is None  # chưa đọc được máu
     assert keep_gold(st(gold=50, round=(3, 4), hp=45), cfg) == 30
+
+
+def test_no_xp_when_gold_cannot_finish_level() -> None:
+    # trận thử 10: 4-2 cấp 7, 27 vàng, xp 0/60: bấm XP tới còn 2 vàng mà không lên 8
+    s = st(round=(4, 2), level=7, gold=27, xp=(0, 60))
+    kind = decide_spend(s, ECO)
+    assert kind != "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=90, xp=(0, 60)), ECO) == "buy_xp"
+    assert decide_spend(st(round=(4, 2), level=7, gold=45, xp=(48, 60)), ECO) == "buy_xp"
+
+
+def test_from_level_six_keep_thirty_gold_after_leveling() -> None:
+    # 3-5 cấp 6 muốn lên 7 (chuỗi thắng): xp 0/36 cần 36 vàng; 60 vàng thì còn 24 < 30 nên chưa lên
+    from tftbot.strategy.economy import decide_spend_why
+    r7 = ECO.model_copy(update={"profile": "reroll_7"})
+    assert decide_spend_why(st(round=(3, 5), level=6, gold=60, xp=(0, 36)), r7) is None or \
+        decide_spend_why(st(round=(3, 5), level=6, gold=60, xp=(0, 36)), r7)[0] != "buy_xp"  # type: ignore[index]
+    assert decide_spend(st(round=(3, 5), level=6, gold=70, xp=(0, 36)), r7) == "buy_xp"
+    # từ 4-1 phải ổn định: lên cấp theo mốc dù còn dưới 30 (trận thử 11: cấp 6 ở 4-1 với 63 vàng)
+    assert decide_spend(st(round=(4, 1), level=6, gold=63, xp=(0, 36)), ECO) == "buy_xp"
+    # cấp 5 thì không giữ 30
+    assert decide_spend(st(round=(3, 2), level=5, gold=20, xp=(10, 20)), ECO) == "buy_xp"
+
+
+def test_lose_streak_levels_later_in_stage_two() -> None:
+    assert target_level((2, 1), ECO, streak=-2) == 3
+    assert target_level((2, 5), ECO, streak=-3) == 4
+    assert target_level((3, 2), ECO, streak=-3) == 6

@@ -45,6 +45,10 @@ class Humanizer:
         """Nghỉ sau mỗi thao tác."""
         return self._pause(self.cfg.action_delay_ms)
 
+    def quick(self) -> float:
+        """Nghỉ ngắn giữa các lần bấm liền nhau (mua nhiều ô shop một lượt)."""
+        return self._pause(self.cfg.quick_delay_ms)
+
     def think(self) -> float:
         """Nghỉ "suy nghĩ" trước thao tác quan trọng."""
         return self._pause(self.cfg.think_delay_ms)

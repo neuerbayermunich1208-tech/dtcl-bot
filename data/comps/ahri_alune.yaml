@@ -1,0 +1,30 @@
+name: Choreographer Ahri
+tier: S
+profile: fast8
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.25, tỉ lệ chọn 0.83, tỉ lệ thắng 13.0%, kiểu Fast 8, độ khó Medium. Cấp kết thúc: Lvl 7 0.2% Lvl 8 46.5% Lvl 9 43.3% Lvl 10 10.0%.
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Ahri:        {role: carry, core: true, pos: [4, 7], items: [Jeweled Gauntlet, Spear of Shojin, Striker's Flail]}
+  Alune:       {role: carry, core: true, pos: [4, 5], items: [Morellonomicon, Spear of Shojin, Void Staff]}
+  Leona:       {role: tank, core: true, pos: [1, 4], items: [Crownguard, Gargoyle Stoneplate, Warmog's Armor]}
+  Garen:       {role: tank, core: true, pos: [1, 5], items: [Gargoyle Stoneplate, Sterak's Gage, Sterak's Gage]}
+  "K'Sante":   {role: tank, pos: [1, 3]}
+  Viego:       {role: support, pos: [4, 3]}
+  Yone:        {role: support, pos: [4, 4]}
+  Malzahar:    {role: support, pos: [4, 6]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Gnar, Olaf, Annie, Karthus]
+  5: [Sett, Taric, Zoe, Annie, Renekton]
+  6: [Lillia, Neeko, Gragas, Ekko, K'Sante, Malzahar]
+  7: [Lillia, Neeko, Gragas, Ekko, K'Sante, Malzahar, Alune]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 2-5, cấp 6 ở 3-2, cấp 7 ở 3-5, cấp 8 ở 4-2, cấp 9 ở 5-6, cấp 10 ở 7-2. Roll chính ở cấp 8 vòng 4-2 (trung bình 26.9 vàng).
+plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-2": 8, "5-6": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [rod, tear, chain_vest, sparring_gloves]
+augments: [Glass Cannon, Staffsmith, Caster Apprentice, Cybernetic Uplink, Commerce Core, Wand Overflow, Cry Me a River, Hold the Line]

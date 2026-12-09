@@ -15,6 +15,7 @@ Thứ tự bot tiêu vàng mỗi nhịp:
 6. Vàng dư quá mức lãi tối đa (`interest_cap`) → dùng phần dư: chưa tới `max_level` thì mua XP,
    tới rồi thì roll.
 7. Từ cấp `late_roll_level` trở lên → roll phần vàng trên `late_keep_gold`.
+Chuỗi thắng từ `win_streak_min` trận (giai đoạn 2–3) thì mốc cấp ở bước 2 sớm hơn một cấp, xem `target_level`.
 Ngoài các trường hợp trên, bot giữ vàng theo mốc 10 để ăn lãi; mua tướng cũng không làm tụt mốc lãi
 (trừ tướng muốn mua hoặc tướng để lên sao, được phép tụt một mốc).
 """
@@ -43,8 +44,8 @@ def parse_round_key(key: str) -> Round:
     return int(a), int(b)
 
 
-def target_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
-    """Cấp nên đạt ở vòng hiện tại theo `level_plan` của hồ sơ (mốc cuối cùng đã qua)."""
+def plan_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
+    """Cấp theo `level_plan` của hồ sơ ở vòng `rnd` (mốc cuối cùng đã qua)."""
     if rnd is None:
         return None
     best: tuple[Round, int] | None = None
@@ -53,6 +54,25 @@ def target_level(rnd: Round | None, cfg: EconomyConfig) -> int | None:
         if r <= rnd and (best is None or r > best[0]):
             best = (r, lvl)
     return best[1] if best else None
+
+
+def target_level(rnd: Round | None, cfg: EconomyConfig, streak: int = 0) -> int | None:
+    """Cấp nên đạt ở vòng hiện tại.
+
+    Đang chuỗi thắng từ `win_streak_min` trận trở lên ở giai đoạn 2–3 thì lên sớm hơn hồ sơ một cấp
+    (tối đa cấp 6, ví dụ cấp 6 ở 3-1) để giữ chuỗi, như hướng dẫn lên cấp của mobalytics. Hồ sơ không
+    định lên 6 trong giai đoạn 3 (reroll tướng 1 vàng, dừng cấp 5) thì giữ nguyên.
+    """
+    base = plan_level(rnd, cfg)
+    if base is None or rnd is None:
+        return base
+    if streak <= -2 and rnd[0] == 2 and base > 3:
+        return base - 1  # đang thua chuỗi ở giai đoạn 2: lên cấp chậm một mốc, giữ vàng (4 ở 2-3, 5 ở 2-7)
+    if cfg.win_streak_min <= 0 or streak < cfg.win_streak_min:
+        return base
+    if rnd >= (4, 1) or (plan_level((3, 7), cfg) or 0) < 6:
+        return base
+    return max(base, min(base + 1, 6))
 
 
 @dataclass(frozen=True)
@@ -64,22 +84,33 @@ class RollWindow:
     forced: bool  # đã quá hạn chờ lên cấp: roll luôn
 
 
-def roll_window(rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> RollWindow | None:
-    """Cửa sổ roll chứa vòng `rnd` (từ vòng bắt đầu tới hết giai đoạn đó) mà chưa roll xong."""
+def roll_window(
+    rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = (), hp: int | None = None
+) -> RollWindow | None:
+    """Cửa sổ roll chứa vòng `rnd` (từ vòng bắt đầu tới hết giai đoạn đó) mà chưa roll xong.
+
+    Người chơi giỏi roll ở 4-2, nhưng roll sớm một vòng (4-1) khi đang gặp khó: máu <= `low_hp`.
+    Chỉ dời sớm các cửa sổ từ giai đoạn 4 trở đi (mốc roll ở cấp 8/9), không dời cửa sổ của giai đoạn 2–3.
+    Ở 4-1 hồ sơ fast8 vẫn lên cấp 7 trước (mốc 4-1), rồi roll ở cấp 7 tới sàn.
+    """
     if rnd is None:
         return None
     plan = cfg.plan
     for key, floor in sorted(plan.roll_down.items(), key=lambda kv: parse_round_key(kv[0])):
         start = parse_round_key(key)
+        if hp is not None and 0 < hp <= cfg.low_hp and start[0] >= 4 and start[1] > 1:
+            start = (start[0], start[1] - 1)
         if key in roll_done or rnd[0] != start[0] or rnd[1] < start[1]:
             continue
         return RollWindow(key, floor, rnd[1] >= start[1] + plan.roll_force_after)
     return None
 
 
-def roll_floor(rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> int | None:
+def roll_floor(
+    rnd: Round | None, cfg: EconomyConfig, roll_done: Collection[str] = (), hp: int | None = None
+) -> int | None:
     """Số vàng roll xuống tới nếu đang trong cửa sổ roll chưa xong; không thì None."""
-    win = roll_window(rnd, cfg, roll_done)
+    win = roll_window(rnd, cfg, roll_done, hp)
     return win.floor if win else None
 
 
@@ -110,7 +141,7 @@ def keep_gold(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()
     if not cfg.enabled or st.gold is None:
         return 0
     keep = min(cfg.interest_cap, (st.gold // 10) * 10)
-    for low in (roll_floor(st.round, cfg, roll_done), hp_keep(st.hp, cfg)):
+    for low in (roll_floor(st.round, cfg, roll_done, st.hp), hp_keep(st.hp, cfg)):
         if low is not None:
             keep = min(keep, low, st.gold)
     return keep
@@ -118,6 +149,18 @@ def keep_gold(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()
 
 def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] = ()) -> Spend | None:
     """Nhịp này nên mua XP, roll, hay giữ vàng. `roll_done`: các cửa sổ roll đã roll xong trận này."""
+    res = decide_spend_why(st, cfg, roll_done)
+    return res[0] if res else None
+
+
+def decide_spend_why(
+    st: GameState,
+    cfg: EconomyConfig,
+    roll_done: Collection[str] = (),
+    hunting: str | None = None,
+    streak: int = 0,
+) -> tuple[Spend, str] | None:
+    """Như `decide_spend` nhưng kèm lý do bằng tiếng Việt (cho nhật ký giải thích)."""
     if not cfg.enabled or st.gold is None:
         return None
     plan = cfg.plan
@@ -129,30 +172,56 @@ def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] =
     def roll_above(keep: int | None) -> bool:
         return keep is not None and can_roll and gold - cfg.roll_cost >= keep
 
+    if st.hp is not None and 0 < st.hp <= cfg.allin_hp and roll_above(0):
+        return "roll", f"máu {st.hp} <= {cfg.allin_hp}: roll hết vàng, không còn gì để giữ"
     if st.hp is not None and 0 < st.hp <= cfg.panic_hp and roll_above(cfg.panic_keep):
-        return "roll"
+        return "roll", f"máu {st.hp} <= {cfg.panic_hp}: roll cứu máu, giữ {cfg.panic_keep} vàng"
 
-    win = roll_window(st.round, cfg, roll_done)
+    win = roll_window(st.round, cfg, roll_done, st.hp)
     forced_roll = win is not None and win.forced and roll_above(win.floor)
     if level is not None and level < max_level and not forced_roll:
-        target = target_level(st.round, cfg)
-        if target is not None and level < target and gold - cfg.xp_cost >= cfg.xp_keep_gold:
-            return "buy_xp"
+        target = target_level(st.round, cfg, streak)
+        # Trận thử 10: vào 4-2 với 27 vàng, bấm XP tới còn 2 vàng mà vẫn thiếu 44 xp để lên 8. Không đủ vàng
+        # lên cấp ngay trong vòng này thì đừng bắt đầu mua XP: giữ vàng (lãi) hoặc để cửa sổ roll dùng.
+        short = False
+        if st.xp is not None and st.xp[1] > st.xp[0]:
+            need = -(-(st.xp[1] - st.xp[0]) // 4) * cfg.xp_cost
+            # BunnyMuffins (Set 19): từ cấp 6 trở lên chỉ lên cấp khi sau đó còn >= 30 vàng.
+            keep = cfg.level_keep_gold if level >= 6 else cfg.xp_keep_gold
+            if st.round is not None and st.round >= (4, 1):
+                keep = cfg.xp_keep_gold  # phải ổn định chậm nhất ở 4-1 (trận thử 11: cấp 6 ở 4-1 với 63 vàng)
+            short = gold - need < keep
+        if target is not None and level < target and not short and gold - cfg.xp_cost >= cfg.xp_keep_gold:
+            if target != plan_level(st.round, cfg):
+                return "buy_xp", f"chuỗi thắng {streak}: lên cấp {target} sớm để giữ chuỗi"
+            return "buy_xp", f"cấp {level} < cấp {target} nên có ở vòng này ({cfg.profile})"
 
     if win is not None and roll_above(win.floor):
-        return "roll"
+        target = target_level(st.round, cfg, streak)
+        if win.forced:
+            why = "quá hạn chờ lên cấp"
+        elif level is not None and target is not None and level < target:
+            why = f"không đủ vàng lên cấp {target}"
+        else:
+            why = "đã đủ cấp"
+        return "roll", f"cửa sổ roll từ {win.key}, {why}: roll tới còn {win.floor} vàng"
 
-    if roll_above(hp_keep(st.hp, cfg)):
-        return "roll"
+    if roll_above(keep := hp_keep(st.hp, cfg)):
+        return "roll", f"máu {st.hp} thấp: không giữ lãi, roll tới còn {keep} vàng"
 
-    if roll_above(slow_roll_keep(st.round, cfg)):
-        return "roll"
+    if (keep := slow_roll_keep(st.round, cfg)) is not None:
+        if hunting and roll_above(cfg.reroll_hunt_keep):
+            return "roll", f"bài reroll đã có {hunting}: roll xuống còn {cfg.reroll_hunt_keep} vàng để lên 3 sao"
+        if roll_above(keep):
+            return "roll", f"slow roll ({cfg.profile}): roll phần vàng trên {keep}"
 
     if gold - cfg.xp_cost >= cfg.interest_cap + cfg.excess_buffer:
         if level is not None and level < max_level:
-            return "buy_xp"
+            return "buy_xp", f"vàng {gold} dư quá {cfg.interest_cap}: dùng phần dư lên cấp"
+        if level is None:
+            return None  # chưa đọc được cấp: chưa tiêu phần vàng dư
         if can_roll:
-            return "roll"
+            return "roll", f"vàng {gold} dư quá {cfg.interest_cap} và đã cấp tối đa: roll phần dư"
 
     if (
         level is not None
@@ -160,5 +229,5 @@ def decide_spend(st: GameState, cfg: EconomyConfig, roll_done: Collection[str] =
         and gold > cfg.late_keep_gold
         and roll_above(cfg.late_keep_gold)
     ):
-        return "roll"
+        return "roll", f"cấp {level} cuối trận: roll phần vàng trên {cfg.late_keep_gold}"
     return None

@@ -1,0 +1,31 @@
+name: Renegade Qiyana
+tier: A
+profile: reroll_6
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.37, tỉ lệ chọn 0.27, tỉ lệ thắng 11.9%, kiểu lvl 6, độ khó Medium. Cấp kết thúc: Lvl 7 39.8% Lvl 8 34.9% Lvl 9 15.4% Lvl 10 3.6%.
+requires: {Qiyana: 2}
+three_star: [Qiyana]   # tướng săn 3 sao: mua mọi bản, không bán khi chưa đủ 9
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Qiyana:     {role: carry, core: true, pos: [1, 1], items: [Edge of Night, Hand of Justice, Hand of Justice]}
+  Evelynn:    {role: carry, core: true, pos: [1, 4], items: [Nashor's Tooth, Rabadon's Deathcap, Striker's Flail]}
+  Gragas:     {role: tank, core: true, pos: [1, 2], items: [Evenshroud, Ionic Spark, Sunfire Cape]}
+  Ekko:       {role: tank, core: true, pos: [1, 6], items: [Evenshroud, Ionic Spark, Sunfire Cape]}
+  "K'Sante":  {role: tank, pos: [1, 3]}
+  Kennen:     {role: tank, pos: [1, 5]}
+  Graves:     {role: tank, pos: [2, 1]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Kennen, Lillia, Qiyana, Evelynn]
+  5: [Kennen, Gragas, Qiyana, Ekko, Evelynn]
+  6: [Kennen, Gragas, Qiyana, Ekko, Evelynn, K'Sante]
+  7: [Kennen, Gragas, Qiyana, Ekko, Evelynn, K'Sante, Graves]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 3-1, cấp 6 ở 3-2, cấp 7 ở 4-5, cấp 8 ở 5-6, cấp 9 ở 6-5. Roll chính ở cấp 6 vòng 3-2 (trung bình 37.0 vàng).
+plan: {level_plan: {"2-1": 4, "3-1": 5, "3-2": 6, "4-5": 7, "5-6": 8, "6-5": 9}, roll_down: {}, slow_roll: {start: 3-2, end: 4-5, keep: 50}, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [sparring_gloves, bf_sword, chain_vest, negatron_cloak]
+augments: []

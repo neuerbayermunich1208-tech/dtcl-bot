@@ -1,0 +1,31 @@
+name: Ionic Spark Jinx
+tier: B
+profile: fast8
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.63, tỉ lệ chọn 0.19, tỉ lệ thắng 11.4%, kiểu Fast 8, độ khó Easy. Cấp kết thúc: Lvl 7 0.6% Lvl 8 32.2% Lvl 9 49.4% Lvl 10 17.8%.
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Jinx:            {role: carry, core: true, pos: [4, 1], items: [Guinsoo's Rageblade, Infinity Edge, Last Whisper]}
+  Aurora:          {role: carry, core: true, pos: [4, 2], items: [Adaptive Helm, Morellonomicon, Void Staff]}
+  Shyvana:         {role: tank, core: true, pos: [1, 4], items: [Gargoyle Stoneplate, Spirit Visage, Warmog's Armor]}
+  Gwen:            {role: support, core: true, pos: [2, 3], items: [Hand of Justice, Jeweled Gauntlet, Striker's Flail]}
+  Annie:           {role: tank, pos: [1, 2]}
+  Leona:           {role: tank, pos: [1, 3]}
+  Tibbers:         {role: tank, pos: [1, 5]}
+  Elise:           {role: support, pos: [3, 4]}
+  Miss Fortune:    {role: support, pos: [4, 3]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Elise, Sett, Yunara, Annie]
+  5: [Elise, Yunara, Annie, Lux, Briar]
+  6: [Elise, Yunara, Annie, Lux, Briar, Swain]
+  7: [Elise, Yunara, Annie, Lux, Briar, Tibbers, Jinx]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 2-5, cấp 6 ở 3-2, cấp 7 ở 3-5, cấp 8 ở 4-2, cấp 9 ở 5-3, cấp 10 ở 6-5. Roll chính ở cấp 8 vòng 4-2 (trung bình 17.8 vàng).
+plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-2": 8, "5-3": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [sparring_gloves, recurve_bow, rod, tear]
+augments: []

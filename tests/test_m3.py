@@ -89,8 +89,10 @@ def test_buys_wanted_then_pairs_then_fillers() -> None:
     cfg = GameConfig(wanted=["Syndra"], fill_max_cost=2)
     roster = Roster()
     roster.owned["Zoe"] = 1
-    st = state(gold=10, shop=["Jax", "Zoe", "Syndra", "Ekko", None])
+    st = state(gold=10, board_units=1, shop=["Jax", "Zoe", "Syndra", "Ekko", None])
     assert plan_buys(st, roster, cfg, CHAMPS) == [2, 1, 0]  # Syndra (muốn) > Zoe (đã có) > Jax (lấp bàn)
+    st = state(gold=10, board_units=3, shop=["Jax", "Zoe", "Syndra", "Ekko", None])
+    assert plan_buys(st, roster, cfg, CHAMPS) == [2, 1]  # hai tướng trên đã đủ quân: thôi không mua tướng lấp
 
 
 def test_buys_respect_gold_and_reserve() -> None:
@@ -186,7 +188,7 @@ def layout():  # type: ignore[no-untyped-def]
 
 def make_brain(layout, states, cfg=None, orbs=None):  # type: ignore[no-untyped-def]
     t = [0.0]
-    brain = InGameBrain(layout, FakeReader(states), cfg or GameConfig(), CHAMPS, [], clock=lambda: t[0],
+    brain = InGameBrain(layout, FakeReader(states), cfg or GameConfig(look_around=False), CHAMPS, [], clock=lambda: t[0],
                         orbs=orbs or NoOrbs())  # type: ignore[arg-type]
     return brain, t
 
@@ -195,6 +197,8 @@ def test_brain_opens_shop_then_buys(layout) -> None:  # type: ignore[no-untyped-
     closed = state(shop_open=False)
     opened = state(shop=["Zoe", None, None, None, None])
     brain, _ = make_brain(layout, [closed, opened])
+    brain.own_name = "Me"  # chưa biết tên thì bot để shop đóng một lúc để học tên
+    brain._hp_ok_at = 0.0
     ex = DryRunExecutor()
     assert brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout) == "open_shop"
     assert brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout) == "buy:Zoe"
@@ -240,7 +244,7 @@ def test_brain_places_unit_when_board_below_level(layout) -> None:  # type: igno
     brain, _ = make_brain(layout, [st])
     ex = DryRunExecutor()
     act = brain(Screen.PLANNING, np.zeros((720, 1280, 3), np.uint8), ex, layout)
-    assert act == "place:1->1,3"
+    assert act == "place:1->0,3"  # tướng ngoài bài: hàng đầu
     assert ex.actions[0][0] == "drag"
 
 
@@ -266,8 +270,8 @@ def test_brain_failed_place_blocks_hex(layout) -> None:  # type: ignore[no-untyp
     brain, _ = make_brain(layout, [st, st, st])
     ex = DryRunExecutor()
     img0 = np.zeros((720, 1280, 3), np.uint8)
-    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->1,3"
-    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->1,2"  # bàn không thêm tướng: thử ô khác
+    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->0,3"
+    assert brain(Screen.PLANNING, img0, ex, layout) == "place:0->0,2"  # bàn không thêm tướng: thử ô khác
 
 
 def test_brain_picks_up_orbs_with_cooldown(layout) -> None:  # type: ignore[no-untyped-def]
@@ -280,9 +284,10 @@ def test_brain_picks_up_orbs_with_cooldown(layout) -> None:  # type: ignore[no-u
     ex = DryRunExecutor()
     img0 = np.zeros((720, 1280, 3), np.uint8)
     assert brain(Screen.COMBAT, img0, ex, layout) == "pickup_orb"
-    assert brain(Screen.COMBAT, img0, ex, layout) == "wait"
+    assert brain.next_tick_s == brain.cfg.orb_tick_s                       # đang nhặt: nhịp nhanh
+    assert brain(Screen.COMBAT, img0, ex, layout) == "orb_watch"            # linh thú đang chạy: chỉ nhìn
     t[0] = 5
-    assert brain(Screen.COMBAT, img0, ex, layout) == "pickup_orb"
+    assert brain(Screen.COMBAT, img0, ex, layout) == "pickup_orb"           # quá thời gian chạy mà còn: bấm lại
 
 
 def test_brain_disabled_only_picks_augment(layout) -> None:  # type: ignore[no-untyped-def]
@@ -404,7 +409,28 @@ def test_find_own_name_reads_label_above_tactician_bar(layout) -> None:  # type:
     reader = GameReader(layout, _ListOcr([OcrText("Toi La Minh", 0.99, (10, 10))]), CHAMPS)
     assert reader.find_own_name(image) == "Toi La Minh"
     assert GameReader(layout, _ListOcr([]), CHAMPS).find_own_name(image) is None
-    assert reader.find_own_name(np.zeros((720, 1280, 3), np.uint8)) is None
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    assert GameReader(layout, _SeqOcr([[OcrText("Toi La Minh", 0.99, (10, 10))], []]), CHAMPS).find_own_name(blank) is None
+
+
+class _SeqOcr(_ListOcr):
+    """OCR giả trả lần lượt từng danh sách (lần 1: dải bàn nhà, lần 2: bảng người chơi, ...)."""
+
+    def __init__(self, seq: list[list[OcrText]]) -> None:
+        super().__init__([])
+        self.seq = seq
+
+    def read(self, image: np.ndarray) -> list[OcrText]:
+        return self.seq.pop(0) if self.seq else []
+
+
+def test_find_own_name_matches_board_label_with_player_list(layout) -> None:  # type: ignore[no-untyped-def]
+    # trận thử 10: thanh dưới tên xanh lá và tối, cách tìm theo màu trượt; đối chiếu với bảng người chơi
+    blank = np.zeros((720, 1280, 3), np.uint8)
+    band = [OcrText("xxxDoflamingo", 0.98, (100, 20)), OcrText("12", 0.99, (60, 20))]
+    plist = [OcrText("Người khác", 0.99, (10, 10)), OcrText("xxxDoflamingo", 0.97, (10, 60)), OcrText("45", 1.0, (60, 90))]
+    assert GameReader(layout, _SeqOcr([band, plist]), CHAMPS).find_own_name(blank) == "xxxDoflamingo"
+    assert GameReader(layout, _SeqOcr([band, [OcrText("Người khác", 0.99, (10, 10))]]), CHAMPS).find_own_name(blank) is None
 
 
 def test_level_never_drops_within_a_game(layout) -> None:  # type: ignore[no-untyped-def]
@@ -454,3 +480,19 @@ def test_reader_on_real_screens(layout, name, gold, level, xp, rnd, shop) -> Non
         assert not st.shop_open
     else:
         assert st.shop[:4] == shop  # ô 5 bị che trong ảnh mẫu
+
+
+def test_hp_needs_two_equal_reads(layout) -> None:  # type: ignore[no-untyped-def]
+    # thấy thật: OCR đọc 100 thành 10 rồi 1, làm bot tưởng sắp chết
+    brain, t = make_brain(layout, [state(shop_open=False)])
+    brain.own_name = "Me"
+    reads = iter([100, None, 100, 10, 100, 1, 90, None, 90, 41, 41, 41])
+    brain.reader.read_hp = lambda image, name: next(reads)  # type: ignore[method-assign]
+    seen = []
+    for _ in range(12):
+        t[0] += 10
+        st = state(shop_open=False)
+        brain._update_hp(st, np.zeros((720, 1280, 3), np.uint8), now=t[0])
+        seen.append(st.hp)
+    # None = bảng bị shop che; tụt hơn 25 máu một lúc (90 -> 41) phải đọc ra giống nhau 3 lần
+    assert seen == [None, None, 100, 100, 100, 100, 100, 100, 90, 90, 90, 41]

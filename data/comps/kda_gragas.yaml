@@ -1,0 +1,32 @@
+name: K/DA Gragas (Neeko)
+tier: A
+profile: reroll_6
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.43, tỉ lệ chọn 0.41, tỉ lệ thắng 17.5%, kiểu lvl 6, độ khó Medium. Cấp kết thúc: Lvl 7 31.3% Lvl 8 34.4% Lvl 9 17.2% Lvl 10 1.3%.
+requires: {Neeko: 2}
+three_star: [Neeko, Gragas]   # tướng săn 3 sao: mua mọi bản, không bán khi chưa đủ 9
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Neeko:      {role: carry, core: true, pos: [4, 1], items: [Jeweled Gauntlet, Spear of Shojin, Striker's Flail]}
+  Gragas:     {role: tank, core: true, pos: [1, 4], items: [Crownguard, Gargoyle Stoneplate, Warmog's Armor]}
+  Evelynn:    {role: support, core: true, pos: [1, 1], items: [Jeweled Gauntlet, Spear of Shojin, Striker's Flail]}
+  Ekko:       {role: tank, pos: [1, 3]}
+  Leona:      {role: tank, pos: [1, 5]}
+  Lillia:     {role: tank, pos: [1, 6]}
+  Akali:      {role: tank, pos: [2, 3]}
+  "Kai'Sa":   {role: support, pos: [4, 3]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Lillia, Neeko, Gragas, Seraphine]
+  5: [Lillia, Neeko, Gragas, Seraphine, Evelynn]
+  6: [Lillia, Neeko, Gragas, Seraphine, Ekko, Evelynn]
+  7: [Lillia, Neeko, Gragas, Seraphine, Ekko, Evelynn, Akali]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 3-2, cấp 6 ở 4-1, cấp 7 ở 5-1, cấp 8 ở 5-5, cấp 9 ở 6-5. Roll chính ở cấp 6 vòng 4-1 (trung bình 27.4 vàng).
+plan: {level_plan: {"2-1": 4, "3-2": 5, "4-1": 6, "5-1": 7, "5-5": 8, "6-5": 9}, roll_down: {}, slow_roll: {start: 4-1, end: 5-1, keep: 50}, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [sparring_gloves, giants_belt, rod, bf_sword]
+augments: []

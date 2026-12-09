@@ -111,6 +111,8 @@ def cmd_run(cfg: BotConfig, args: argparse.Namespace) -> None:
 
     if args.games:
         cfg.session.max_games = args.games
+    if args.comp:
+        cfg.game.comp = args.comp
     client = _client(cfg, args.instance)
     log_dir = setup_logging(cfg.logging.level, cfg.logging.dir, f"instance{args.instance}")
     controls = Controls()
@@ -178,6 +180,65 @@ def cmd_detect(cfg: BotConfig, args: argparse.Namespace) -> None:
         print(f"{name}: {det.screen.value} ({det.score:.2f}) | {scores}")
 
 
+def cmd_comps(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In danh sách đội hình trong data/comps để người chơi chọn (`run --comp <khóa>` hoặc `game.comp`)."""
+    from tftbot.strategy.comps import load_comps
+    from tftbot.utils.config_loader import load_yaml
+    from tftbot.vision.game_reader import load_champions
+
+    champions = load_champions(cfg.game.champions_file)
+    completed = (load_yaml(cfg.game.items_file).get("completed") or {}).keys()
+    comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
+    chosen = (cfg.game.comp or "").strip().lower()
+    print(f"{len(comps)} đội hình (đang chọn: {cfg.game.comp or 'bot tự chọn'}):")
+    for c in sorted(comps, key=lambda c: ("SABCD".find(c.tier) % 9, c.key)):
+        mark = "*" if chosen and chosen in (c.key.lower(), c.name.lower()) else " "
+        how = "lịch riêng" if c.plan else c.profile
+        print(
+            f" {mark} {c.key:<18} hạng {c.tier} | {how:<10} | cập nhật {c.updated or '?':<10} | "
+            f"chủ lực: {', '.join(c.carries)} | {c.name}"
+        )
+    print("Chọn: python -m tftbot run --comp <khóa>   hoặc ghi `comp: <khóa>` trong mục game của config/bot.yaml")
+
+
+def cmd_panel(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Mở bảng điều khiển trên trình duyệt: chọn đội hình, Bắt đầu/Dừng, trạng thái trực tiếp, bảng chấm."""
+    from tftbot.ui.panel import serve
+
+    serve(cfg, args.port, open_browser=not args.no_browser)
+
+
+def cmd_app(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Mở app bot (bảng điều khiển trong cửa sổ riêng, không cần mạng)."""
+    from tftbot.ui.app import run_app
+
+    run_app(cfg, args.port)
+
+
+def cmd_shortcut(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """Tạo biểu tượng "Bot DTCL" ngoài Desktop để mở app bằng bấm đúp."""
+    from tftbot.ui.app import create_shortcut
+
+    print(f"Đã tạo biểu tượng: {create_shortcut()}")
+
+
+def cmd_scorecard(cfg: BotConfig, args: argparse.Namespace) -> None:
+    """In bảng chấm các bước cơ bản của một trận, đọc từ file log."""
+    from pathlib import Path
+
+    from tftbot.tools.scorecard import latest_log, score_file
+    from tftbot.utils.config_loader import resolve_path
+
+    path = Path(args.log) if args.log else latest_log(resolve_path(cfg.logging.dir))
+    if path is None or not path.exists():
+        raise CommandError("Không tìm thấy file log nào có trận đấu")
+    card = score_file(path, args.game)
+    if card is None:
+        raise CommandError(f"{path}: không có trận thứ {args.game}")
+    print(f"{path}")
+    print(card.render())
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Tạo bộ phân tích tham số dòng lệnh."""
     p = argparse.ArgumentParser(prog="tftbot", description="Bot ĐTCL trên LDPlayer/MuMu")
@@ -223,7 +284,11 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--instance", type=int, default=0)
     rn.add_argument("--dry-run", action="store_true", help="Chỉ nhận diện và ghi log, không bấm gì")
     rn.add_argument("--games", type=int, default=None, help="Số trận tối đa (ghi đè bot.yaml)")
+    rn.add_argument("--comp", default=None, help="Đội hình muốn chơi (khóa hoặc tên, xem lệnh comps); 'auto' = bot tự chọn")
     rn.set_defaults(func=cmd_run)
+
+    cp = sub.add_parser("comps", help="Liệt kê các đội hình meta bot biết chơi")
+    cp.set_defaults(func=cmd_comps)
 
     dt = sub.add_parser("detect", help="Xem bot nhận ra màn hình nào")
     dt.add_argument("--instance", type=int, default=0)
@@ -234,6 +299,22 @@ def build_parser() -> argparse.ArgumentParser:
     rd.add_argument("--instance", type=int, default=0)
     rd.add_argument("--image", nargs="*", help="Một hoặc nhiều ảnh; bỏ trống thì chụp từ thiết bị")
     rd.set_defaults(func=cmd_read)
+
+    sc = sub.add_parser("scorecard", help="Bảng chấm các bước cơ bản của một trận (đọc từ log)")
+    sc.add_argument("--log", default=None, help="File log chính; bỏ trống thì lấy file mới nhất có trận đấu")
+    sc.add_argument("--game", type=int, default=-1, help="Trận thứ mấy trong file (1 = đầu, -1 = cuối)")
+    sc.set_defaults(func=cmd_scorecard)
+
+    pn = sub.add_parser("panel", help="Mở bảng điều khiển (giao diện) trên trình duyệt")
+    pn.add_argument("--port", type=int, default=8765)
+    pn.add_argument("--no-browser", action="store_true", help="Không tự mở trình duyệt")
+    pn.set_defaults(func=cmd_panel)
+
+    ap = sub.add_parser("app", help="Mở app bot: bảng điều khiển trong cửa sổ riêng")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.set_defaults(func=cmd_app)
+
+    sub.add_parser("shortcut", help="Tạo biểu tượng 'Bot DTCL' ngoài Desktop").set_defaults(func=cmd_shortcut)
 
     c = sub.add_parser("calibrate", help="Mở tool calibrate", add_help=False)
     c.set_defaults(func=None)
@@ -258,7 +339,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_bot_config(args.config)
-        setup_logging(cfg.logging.level, cfg.logging.dir)
+        if args.command not in ("scorecard", "comps"):  # hai lệnh này chỉ đọc, không tạo file log mới
+            setup_logging(cfg.logging.level, cfg.logging.dir)
         args.func(cfg, args)
     except (ConfigError, CommandError) as exc:
         log.error("%s", exc)

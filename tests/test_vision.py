@@ -100,3 +100,21 @@ def test_parse_rules_validation():
         parse_rules(bad)
     odd = Layout({"screens": {"khong_biet": {"template": "x.png", "roi": [0, 0, 1, 1]}}}, (1280, 720))
     assert parse_rules(odd) == []
+
+
+def test_own_bar_spans_merges_cut_bars_and_keeps_short_ones() -> None:
+    import cv2
+    import numpy as np
+
+    from tftbot.vision.objects import Rect, own_bar_spans
+
+    green = cv2.cvtColor(np.uint8([[[60, 220, 220]]]), cv2.COLOR_HSV2BGR)[0, 0]
+    img = np.zeros((720, 1280, 3), np.uint8)
+    img[300:304, 400:434] = green   # thanh bị icon đồ cắt đôi: 34 px + 17 px, hở 6 px
+    img[300:304, 440:457] = green
+    img[288:292, 700:717] = green   # thanh hàng trên bị khung tỉ lệ che, còn 17 px
+    img[283:295, 815:828] = green   # chấm tròn xanh của khung tỉ lệ: cao 12 px, không phải thanh máu
+    img[400:404, 500:553] = green   # thanh thường
+    img[400:404, 590:643] = green   # thanh của tướng bên cạnh, hở 37 px: không ghép
+    spans = own_bar_spans(img, Rect(0, 0, 1280, 720), 1.0)
+    assert sorted((x0, x1) for x0, x1, _ in spans) == [(400, 457), (500, 553), (590, 643), (700, 717)]
