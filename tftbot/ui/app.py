@@ -60,6 +60,19 @@ def app_window_command(browser: str, url: str, profile: Path) -> list[str]:
     ]
 
 
+def app_profile(base: Path) -> Path:
+    """Hồ sơ trình duyệt mới cho mỗi lần mở app. 09/12: còn tiến trình Edge cũ giữ hồ sơ chung (cửa sổ trước tắt
+    không sạch) nên lệnh mở giao cho Edge cũ rồi thoát ngay, app tắt luôn. Hồ sơ cũ xóa được thì xóa (đang bị Edge
+    cũ giữ thì để lại, lần sau xóa)."""
+    base.mkdir(parents=True, exist_ok=True)
+    for old in base.iterdir():
+        if old.is_dir():
+            shutil.rmtree(old, ignore_errors=True)
+    profile = base / f"p{os.getpid()}_{int(time.time())}"
+    profile.mkdir(parents=True, exist_ok=True)
+    return profile
+
+
 def free_port(preferred: int) -> int:
     """`preferred` nếu còn trống, không thì một cổng trống bất kỳ."""
     for port in (preferred, 0):
@@ -81,8 +94,7 @@ def run_app(cfg: BotConfig, port: int = 8765, bot: BotProcess | None = None, bro
     exe = browser_for_app_window() if browser == "auto" else browser
     try:
         if exe:
-            profile = resolve_path("logs/.app_window")
-            profile.mkdir(parents=True, exist_ok=True)
+            profile = app_profile(resolve_path("logs/.app_window"))
             window = subprocess.Popen(app_window_command(exe, url, profile))
             window.wait()  # người dùng đóng cửa sổ
             time.sleep(0.3)

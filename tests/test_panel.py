@@ -149,3 +149,17 @@ def test_state_lists_shop_board_bench_and_target_board() -> None:
     assert s["target"] == ahri.board_for(7) and len(s["target"]) == 7
     bot.feed(P + "Trạng thái: vòng 4-1 | vàng 32 | cấp 7 | xp (6, 48) | máu 70 | bàn 7 | địch 0 | chờ 2/9 | shop: đóng | sổ bàn 7")
     assert panel.state()["shop"] == []
+
+
+def test_app_window_gets_a_fresh_profile_each_launch(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """09/12: Edge cũ giữ hồ sơ chung nên app mở ra rồi tắt ngay."""
+    from tftbot.ui.app import app_profile
+
+    base = tmp_path / ".app_window"
+    (base / "Default").mkdir(parents=True)        # hồ sơ chung kiểu cũ
+    first = app_profile(base)
+    assert first.is_dir() and not (base / "Default").exists()
+    import time as _t
+    _t.sleep(1.1)
+    second = app_profile(base)
+    assert second != first and second.is_dir() and not first.exists()
