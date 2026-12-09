@@ -1,0 +1,31 @@
+name: Prodigy Malzahar
+tier: B
+profile: reroll_7
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.51, tỉ lệ chọn 0.16, tỉ lệ thắng 11.9%, kiểu lvl 7, độ khó Easy. Cấp kết thúc: Lvl 7 44.4% Lvl 8 37.6% Lvl 9 15.9% Lvl 10 1.5%.
+requires: {Malzahar: 2}
+three_star: [Malzahar]   # tướng săn 3 sao: mua mọi bản, không bán khi chưa đủ 9
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Malzahar:    {role: carry, core: true, pos: [4, 7], items: [Jeweled Gauntlet, Rabadon's Deathcap, Striker's Flail]}
+  Alune:       {role: carry, core: true, pos: [4, 6], items: [Jeweled Gauntlet, Morellonomicon, Void Staff]}
+  Amumu:       {role: tank, core: true, pos: [1, 4], items: [Gargoyle Stoneplate, Spirit Visage]}   # + Prodigy Emblem
+  Ekko:        {role: tank, core: true, pos: [1, 5], items: [Crownguard, Gargoyle Stoneplate, Spirit Visage]}
+  Braum:       {role: support, pos: [3, 5]}
+  Neeko:       {role: support, pos: [4, 4]}
+  Lux:         {role: support, pos: [4, 5]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Neeko, Lux, Amumu, Malzahar]
+  5: [Neeko, Lux, Braum, Ekko, Malzahar]
+  6: [Neeko, Lux, Amumu, Braum, Ekko, Malzahar]
+  7: [Neeko, Lux, Amumu, Braum, Ekko, Malzahar, Alune]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 3-1, cấp 6 ở 3-2, cấp 7 ở 3-6, cấp 8 ở 5-6, cấp 9 ở 6-6. Roll chính ở cấp 7 vòng 3-6 (trung bình 43.2 vàng).
+plan: {level_plan: {"2-1": 4, "3-1": 5, "3-2": 6, "3-6": 7, "5-6": 8, "6-6": 9}, roll_down: {}, slow_roll: {start: 3-6, end: 5-6, keep: 50}, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [rod, sparring_gloves, giants_belt, tear]
+augments: []

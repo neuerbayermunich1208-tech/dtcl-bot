@@ -19,7 +19,12 @@ Các khóa:
 - `augments`: lõi nên chọn, theo thứ tự ưu tiên (đúng tên tiếng Anh trong game).
 - `requires`: điều kiện mới chơi được, vd. `{Ziggs: 2}` = phải có ít nhất 2 bản Ziggs.
 
-Nguồn: báo cáo meta 12/2026 (patch 19.1b). Vị trí là suy luận, chỉnh lại khi có hướng dẫn chính xác.
+Nguồn (từ 09/12/2026): metatft.com/comps, 22 bài hạng S/A/B (Ranked 19.1b, Bạch Kim+, 3 ngày gần nhất). Hạng S/A/B
+theo MetaTFT (xếp theo hạng trung bình). `boards` 4–7 là bảng Early của MetaTFT; `units`, `pos` và `items` là đội hình
+cuối, bảng Positioning và Full Builds. Ấn (Emblem) không có trong `data/items.yaml` nên chỉ ghi ở chú thích.
+`early` để trống: bot chỉ mua tướng của đội hình cấp hiện tại/cấp kế và đội hình cuối.
+Xếp vị trí: cấp 8 trở lên đứng đúng ô MetaTFT; đầu/giữa trận tướng có ô cuối hợp vai thì đứng ô đó, không hợp vai
+(vd. Nasus hàng 3 trong Classical Thresh) thì xếp theo vai (đỡ đòn trước, đánh xa sau).
 Đổi patch: sửa các file này, không cần sửa code.
 
 Người chơi chọn bài: `python -m tftbot comps` để xem danh sách, rồi `python -m tftbot run --comp <khóa>` hoặc

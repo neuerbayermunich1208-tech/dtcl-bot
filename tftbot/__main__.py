@@ -191,7 +191,7 @@ def cmd_comps(cfg: BotConfig, args: argparse.Namespace) -> None:
     comps = load_comps(cfg.game.comps_dir, champions, completed, cfg.game.economy.profiles)
     chosen = (cfg.game.comp or "").strip().lower()
     print(f"{len(comps)} đội hình (đang chọn: {cfg.game.comp or 'bot tự chọn'}):")
-    for c in sorted(comps, key=lambda c: (c.tier, c.key)):
+    for c in sorted(comps, key=lambda c: ("SABCD".find(c.tier) % 9, c.key)):
         mark = "*" if chosen and chosen in (c.key.lower(), c.name.lower()) else " "
         how = "lịch riêng" if c.plan else c.profile
         print(

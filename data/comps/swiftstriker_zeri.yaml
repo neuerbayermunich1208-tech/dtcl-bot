@@ -1,0 +1,31 @@
+name: Swiftstriker Zeri
+tier: B
+profile: fast9
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.74, tỉ lệ chọn 0.65, tỉ lệ thắng 17.8%, kiểu Fast 9, độ khó Hard. Cấp kết thúc: Lvl 7 0.3% Lvl 8 5.3% Lvl 9 65.7% Lvl 10 26.4%.
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Zeri:              {role: carry, core: true, pos: [4, 7], items: [Infinity Edge, Spear of Shojin]}   # + Slayer Emblem
+  Dr. Mundo:         {role: tank, core: true, pos: [1, 4], items: [Gargoyle Stoneplate, Warmog's Armor]}   # + Juggernaut Emblem
+  Vi:                {role: tank, core: true, pos: [1, 5], items: [Bloodthirster, Sterak's Gage, Titan's Resolve]}
+  Gragas:            {role: tank, pos: [1, 1]}
+  Galio:             {role: tank, pos: [1, 2]}
+  Leona:             {role: tank, pos: [1, 3]}
+  Jax:               {role: tank, pos: [2, 1]}
+  "Nunu & Willump":  {role: tank, pos: [2, 7]}
+  Bard:              {role: support, pos: [4, 1]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Gnar, Olaf, Annie, Karthus]
+  5: [Kayn, Sett, Ezreal, Lucian, Galio]
+  6: [Sett, Ezreal, Jax, Lucian, Galio, K'Sante]
+  7: [Sett, Ezreal, Jax, Lucian, Bard, Galio, K'Sante]
+# Lên cấp (Levelling của MetaTFT): cấp 4 ở 2-1, cấp 5 ở 2-5, cấp 6 ở 3-2, cấp 7 ở 3-5, cấp 8 ở 4-2, cấp 9 ở 5-1, cấp 10 ở 6-2. Roll chính ở cấp 9 vòng 5-1 (trung bình 24.1 vàng).
+plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-2": 8, "5-1": 9}, roll_down: {"5-1": 20}, roll_force_after: 3, late_roll_level: 9}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [bf_sword, sparring_gloves, tear, giants_belt]
+augments: []

@@ -126,8 +126,13 @@ def test_every_comp_knows_its_early_mid_late_boards(comp: Comp) -> None:
         assert board, f"{comp.key}: cấp {level} chưa có đội hình"
         assert len(board) <= level and len(set(board)) == len(board)
         assert len(board) >= min(level, len(comp.units), 8) - 1, f"{comp.key}: cấp {level} thiếu tướng: {board}"
+        # cấp 5+: kích ít nhất 2 hệ, hoặc một hệ dọc (lên mốc thứ hai như Hyperpop 4, Slayer 4, hay K/DA tính theo
+        # sao): đội hình từng cấp của MetaTFT hay dồn một hệ
+        active = TRAITS.active(board)
+        deep = any(t in TRAITS.by_stars or (len(TRAITS.breaks[t]) > 1 and n >= TRAITS.breaks[t][1])
+                   for t, n in active.items())
         need = 1 if level == 4 else 2
-        assert len(TRAITS.active(board)) >= need, f"{comp.key} cấp {level}: {board} chỉ kích {TRAITS.describe(board)}"
+        assert len(active) >= need or (active and deep), f"{comp.key} cấp {level}: {board}: {TRAITS.describe(board)}"
     # đội hình cấp 8 trở lên có đủ tướng chính của bài
     assert set(comp.core) <= set(comp.board_for(9))
     # đội hình mỗi giai đoạn có cả tướng đỡ đòn lẫn tướng đánh xa/gây sát thương
@@ -149,12 +154,12 @@ def test_wanted_follows_current_and_next_level_only() -> None:
     assert "Samira" in w7 and "Lucian" in w7 and "Jhin" in w7
     w8 = jhin.wanted(4, 8)
     assert set(w8) == set(jhin.units)    # cấp 8: chỉ còn đội hình cuối
-    # bài chỉ ghi đội hình theo tên giai đoạn (early/mid) vẫn dùng được
     ziggs = next(c for c in repo_comps() if c.key == "ziggs_reroll")
-    assert ziggs.board_for(4) == ["Ziggs", "Kobuko", "Lulu", "Tristana"]
-    assert "Elise" in ziggs.wanted(2, 5) and "Elise" not in ziggs.wanted(4, 8)
-    # tướng chỉ dùng ở đúng một cấp (Elise ở cấp 5) không được ôm trước từ cấp 4
-    assert "Elise" not in ziggs.wanted(3, 4) and "Seraphine" in ziggs.wanted(3, 5)
+    assert ziggs.board_for(4) == ["Kobuko", "Ziggs", "Lulu", "Seraphine"]
+    # tướng chỉ dùng ở đúng một cấp (Sett ở cấp 5 của Ahri) không được ôm trước từ cấp 4
+    ahri = next(c for c in repo_comps() if c.key == "ahri_alune")
+    assert "Sett" not in ahri.wanted(3, 4) and "Sett" in ahri.wanted(3, 5) and "Annie" in ahri.wanted(3, 4)
+    assert "Sett" not in ahri.wanted(4, 8)
 
 
 def test_comp_level_plans_come_from_meta_page() -> None:
@@ -233,6 +238,19 @@ def test_units_go_to_the_row_of_their_role() -> None:
     assert rows["Nasus"] == 0       # đỡ đòn: hàng đầu (Nasus có ô riêng trong bài, cũng ở hàng 1)
     assert rows["Samira"] == 3      # đánh xa: hàng cuối
     assert rows["Katarina"] == 0    # cận chiến: hàng đầu
+
+
+def test_final_position_only_when_it_fits_the_stage() -> None:
+    """Ô của đội hình cuối (MetaTFT) trái với vai thật của tướng thì đầu/giữa trận xếp theo vai, cấp 8 mới đứng đúng
+    ô cuối. Classical Thresh: Nasus đứng hàng 3 khi đủ đội, nhưng ở cấp 4 là tướng đỡ đòn."""
+    s = st(level=4, round=(2, 2), board_units=0)
+    b = brain(s, "classical_jhin")
+    step(b)
+    assert b._pos("Nasus") is None and b._line("Nasus") == "front"
+    assert b._pos("Jhin") == (4, 7)       # hợp vai: đứng luôn ô cuối
+    assert b._pos("Thresh") == (1, 4)
+    b._max_level = 8
+    assert b._pos("Nasus") == (3, 3)      # cuối trận: đúng vị trí MetaTFT
 
 
 def test_stage_board_unit_goes_up_before_filler() -> None:

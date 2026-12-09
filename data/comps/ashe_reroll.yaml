@@ -1,28 +1,32 @@
-name: Juggernaut Beach Pop Ashe
-tier: B
+name: Juggernaut Ashe
+tier: S
 profile: reroll_6
-source: báo cáo meta mùa 19 patch 19.1b (12/2026), xem docs/cach_choi.md
-updated: 2026-12-08
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.25, tỉ lệ chọn 0.12, tỉ lệ thắng 8.4%, kiểu lvl 6, độ khó Easy. Cấp kết thúc: Lvl 7 30.1% Lvl 8 39.0% Lvl 9 14.9% Lvl 10 1.2%.
 requires: {Ashe: 2}
-three_star: [Ashe, Lulu]   # tướng cần lên 3 sao: mua mọi bản, không bán khi chưa đủ 9
+three_star: [Ashe, Lulu]   # tướng săn 3 sao: mua mọi bản, không bán khi chưa đủ 9
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
 units:
-  Ashe:   {role: carry, core: true, pos: [4, 7], items: [Infinity Edge, Last Whisper, Deathblade]}
-  Lulu:   {role: support, core: true, pos: [4, 6], items: [Spear of Shojin, "Archangel's Staff", Blue Buff]}
-  Annie:  {role: tank, core: true, pos: [1, 6], items: [Gargoyle Stoneplate, Crownguard, "Warmog's Armor"]}
-  Taric:  {role: tank, pos: [1, 4], items: ["Warmog's Armor", Gargoyle Stoneplate, Sunfire Cape]}
-  Zac:    {role: tank, pos: [1, 5]}
-  Yorick: {role: tank, pos: [1, 1]}
-  Syndra: {role: support, pos: [4, 3]}
-  Ziggs:  {role: support, pos: [4, 2]}
-# Đội hình từng cấp và mốc lên cấp: metatft.com/comps (Juggernaut Ashe, Ranked 19.1b, Bạch Kim trở lên, xem 08/12/2026):
-# cấp 4 ở 2-3, cấp 5 ở 3-1, cấp 6 ở 3-2 rồi roll chậm ở cấp 6 tìm Ashe 3 sao, cấp 7 ở 5-1, cấp 8 ở 6-1.
+  Ashe:      {role: carry, core: true, pos: [4, 1], items: [Deathblade, Infinity Edge, Last Whisper]}
+  Lulu:      {role: carry, core: true, pos: [4, 2], items: [Archangel's Staff, Blue Buff, Spear of Shojin]}
+  Annie:     {role: tank, core: true, pos: [1, 4], items: [Crownguard, Gargoyle Stoneplate, Gargoyle Stoneplate]}
+  Taric:     {role: tank, core: true, pos: [2, 2], items: [Gargoyle Stoneplate, Sunfire Cape, Warmog's Armor]}
+  Yorick:    {role: tank, pos: [2, 1]}
+  Syndra:    {role: support, pos: [3, 1]}
+  Zac:       {role: support, pos: [3, 3]}
+  Ziggs:     {role: support, pos: [4, 7]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
 boards:
-  4: [Taric, Ziggs, Annie, Ashe]                                 # Juggernaut 2, Arcanist 2, Swiftstriker 2
-  5: [Taric, Ziggs, Annie, Ashe, Lulu]                           # thêm Hyperpop 2
-  6: [Taric, Ziggs, Annie, Ashe, Lulu, Syndra]                   # thêm Beach Pop 3, Choreographer 2
-  7: [Taric, Ziggs, Annie, Ashe, Lulu, Syndra, Zac]              # Beach Pop 4 tướng (mốc 3), Juggernaut 3 tướng (mốc 2)
-plan: {level_plan: {"2-3": 4, "3-1": 5, "3-2": 6, "5-1": 7, "6-1": 8, "6-6": 9}, roll_down: {}, slow_roll: {start: "3-2", end: "5-1", keep: 50}}
-early: [Ashe, Ziggs, Kobuko, Renekton, Lulu, Annie]
+  4: [Taric, Ziggs, Annie, Ashe]
+  5: [Taric, Ziggs, Annie, Ashe, Lulu]
+  6: [Taric, Ziggs, Annie, Ashe, Lulu, Syndra]
+  7: [Taric, Ziggs, Annie, Ashe, Lulu, Syndra, Zac]
+# Lên cấp (Levelling của MetaTFT): cấp 4 ở 2-3, cấp 5 ở 3-1, cấp 6 ở 3-2, cấp 7 ở 5-1, cấp 8 ở 6-1, cấp 9 ở 6-6. Roll chính ở cấp 6 vòng 3-2 (trung bình 53.9 vàng).
+plan: {level_plan: {"2-3": 4, "3-1": 5, "3-2": 6, "5-1": 7, "6-1": 8, "6-6": 9}, roll_down: {}, slow_roll: {start: 3-2, end: 5-1, keep: 50}, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
 components: [bf_sword, tear, chain_vest, sparring_gloves]
-augments: [Death By A Thousand Cuts, Trade Sector, Flowing Tears, Cybernetic Uplink, "Seraphim's Staff",
-           All That Shimmers, Prismatic Ticket, Solo Plate]
+augments: [Death By A Thousand Cuts, Trade Sector, Flowing Tears, Cybernetic Uplink, Seraphim's Staff, All That Shimmers, Prismatic Ticket, Solo Plate]

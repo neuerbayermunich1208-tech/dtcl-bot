@@ -1,28 +1,31 @@
-name: Juggernaut Trickshot Vayne
+name: Juggernaut Vayne
 tier: A
 profile: fast8
-source: báo cáo meta mùa 19 patch 19.1b (12/2026), xem docs/cach_choi.md
-updated: 2026-12-08
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.31, tỉ lệ chọn 0.64, tỉ lệ thắng 9.3%, kiểu Fast 8, độ khó Medium. Cấp kết thúc: Lvl 7 0.3% Lvl 8 35.1% Lvl 9 50.5% Lvl 10 14.1%.
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
 units:
-  Vayne:        {role: carry, core: true, pos: [4, 7], items: ["Guinsoo's Rageblade", "Kraken's Fury", Last Whisper]}
-  Graves:       {role: carry, core: true, pos: [1, 2], items: ["Sterak's Gage", Hand of Justice, "Striker's Flail"]}
-  Zac:          {role: tank, core: true, pos: [1, 6], items: [Gargoyle Stoneplate, Spirit Visage, Crownguard]}
-  Yorick:       {role: tank, pos: [1, 4]}
-  Taric:        {role: tank, pos: [1, 5]}
-  Olaf:         {role: tank, pos: [1, 1]}
-  Gnar:         {role: support, pos: [4, 1]}
-  Pyke:         {role: support, pos: [2, 2]}
-  Twisted Fate: {role: support, pos: [4, 4]}
-# Đội hình từng cấp và mốc lên cấp: metatft.com/comps (Juggernaut Vayne, Ranked 19.1b, Bạch Kim trở lên, xem 08/12/2026).
-# bunnymuffins: lên 7 khi còn trên 30 vàng để mở khóa Vayne; cấp 8 là 4 Trickshot + 4 Juggernaut; cấp 9 thêm Pyke, Twisted Fate.
+  Vayne:           {role: carry, core: true, pos: [4, 1], items: [Guinsoo's Rageblade, Kraken's Fury, Last Whisper]}
+  Pyke:            {role: carry, core: true, pos: [3, 4], items: [Deathblade, Edge of Night, Hand of Justice]}
+  Graves:          {role: carry, core: true, pos: [3, 5], items: [Hand of Justice, Sterak's Gage, Striker's Flail]}
+  Zac:             {role: tank, core: true, pos: [1, 4], items: [Gargoyle Stoneplate, Spirit Visage, Warmog's Armor]}
+  Yorick:          {role: tank, pos: [1, 5]}
+  Taric:           {role: tank, pos: [2, 3]}
+  Olaf:            {role: tank, pos: [2, 4]}
+  Twisted Fate:    {role: support, pos: [4, 2]}
+  Gnar:            {role: support, pos: [4, 7]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
 boards:
-  4: [Gnar, Olaf, Taric, Karthus]                                # Pentakill 3, Juggernaut 2
-  5: [Gnar, Olaf, Taric, Karthus, Samira]                        # thêm Trickshot 2
-  6: [Gnar, Olaf, Taric, Annie, Gragas, Samira]                  # Juggernaut 4, Trickshot 2
-  7: [Gnar, Olaf, Taric, Graves, Vayne, Yorick, Zac]             # Juggernaut 4, Pentakill 3, Beach Pop 3, Trickshot 2, Rock 2 tướng
-  late: [Vayne, Graves, Zac, Yorick, Taric, Olaf, Gnar, Samira]  # cấp 8: Juggernaut 4, Trickshot 3, Pentakill 3, Beach Pop 3, Renegade 2
+  4: [Gnar, Olaf, Taric, Karthus]
+  5: [Gnar, Olaf, Taric, Karthus, Samira]
+  6: [Gnar, Olaf, Taric, Annie, Gragas, Samira]
+  7: [Gnar, Olaf, Taric, Graves, Vayne, Yorick, Zac]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 2-5, cấp 6 ở 3-2, cấp 7 ở 3-5, cấp 8 ở 4-2, cấp 9 ở 5-3, cấp 10 ở 6-6. Roll chính ở cấp 8 vòng 4-2 (trung bình 25.9 vàng).
 plan: {level_plan: {"2-1": 4, "2-5": 5, "3-2": 6, "3-5": 7, "4-2": 8, "5-3": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
-early: [Gnar, Olaf, Taric, Karthus]
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
 components: [recurve_bow, rod, bf_sword, sparring_gloves]
-augments: [Gilded Steel, Bodyguard Training, Ascension, Focused Fire, Cybernetic Implants, "That's That Espresso",
-           Buried Treasures III, Cheat Code, Royalties]
+augments: [Gilded Steel, Bodyguard Training, Ascension, Focused Fire, Cybernetic Implants, That's That Espresso, Buried Treasures III, Cheat Code, Royalties]

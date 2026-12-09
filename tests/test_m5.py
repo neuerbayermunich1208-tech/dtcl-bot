@@ -859,7 +859,7 @@ def test_main_tank_on_same_side_as_main_carry() -> None:
         tank = next((u for u in c.units.values() if u.role == "tank" and u.core), None)
         if tank is None or carry.pos is None or tank.pos is None or carry.pos[0] == 1 or carry.pos[1] == 4:
             continue  # chủ lực cận chiến hoặc đứng giữa: không có phía
-        assert (carry.pos[1] - 4) * (tank.pos[1] - 4) > 0, c.key
+        assert (carry.pos[1] - 4) * (tank.pos[1] - 4) >= 0, c.key  # tank giữa hàng hoặc cùng cánh
 
 
 def test_load_name_from_config_or_old_instance_folder(tmp_path) -> None:  # type: ignore[no-untyped-def]
@@ -998,7 +998,7 @@ def test_cli_lists_comps(capsys) -> None:  # type: ignore[no-untyped-def]
 
     assert main(["comps"]) == 0
     out = capsys.readouterr().out
-    assert "ahri_alune" in out and "cập nhật 2026-12-08" in out
+    assert "ahri_alune" in out and "cập nhật 2026-12-09" in out
 
 
 def test_unknown_item_rejected_by_two_units_is_not_tried_again() -> None:

@@ -1,0 +1,30 @@
+name: Renegade Aurora
+tier: A
+profile: fast8
+source: metatft.com/comps (Ranked 19.1b, Bạch Kim+, 3 ngày, 3,14 triệu trận, lấy 09/12/2026)
+updated: 2026-12-09
+# MetaTFT: hạng trung bình 4.49, tỉ lệ chọn 0.22, tỉ lệ thắng 10.7%, kiểu Fast 8, độ khó Hard. Cấp kết thúc: Lvl 7 0.8% Lvl 8 51.9% Lvl 9 42.6% Lvl 10 4.7%.
+# Đội hình cuối và vị trí đứng: bảng Positioning của MetaTFT (hàng 1 gần địch, cột 1–7 từ trái).
+# Đồ: Full Builds của MetaTFT. Ấn (Emblem) không có trong data/items.yaml nên ghi ở chú thích.
+units:
+  Aurora:     {role: carry, core: true, pos: [4, 1], items: [Jeweled Gauntlet, Spear of Shojin, Striker's Flail]}
+  Mel:        {role: carry, core: true, pos: [4, 5], items: [Morellonomicon, Spear of Shojin, Void Staff]}
+  Alistar:    {role: tank, core: true, pos: [1, 2], items: [Protector's Vow, Protector's Vow, Protector's Vow]}
+  Locke:      {role: support, core: true, pos: [1, 3], items: [Edge of Night, Hand of Justice, Jeweled Gauntlet]}
+  Galio:      {role: tank, pos: [1, 4]}
+  Swain:      {role: tank, pos: [1, 5]}
+  Pyke:       {role: support, pos: [3, 1]}
+  Bard:       {role: support, pos: [4, 7]}
+# Đội hình từng cấp (giai đoạn đầu/giữa): bảng Early của MetaTFT, đội có tỉ lệ thắng vòng cao nhất.
+# Vị trí đầu/giữa trận: tướng có trong đội hình cuối đứng đúng ô cuối; tướng chuyển tiếp xếp theo vai
+# (đỡ đòn hàng trước, cận chiến hàng trước lệch cánh, đánh xa hàng sau).
+boards:
+  4: [Gnar, Olaf, Annie, Karthus]
+  5: [Sett, Taric, Zoe, Annie, Renekton]
+  6: [Taric, Zoe, Annie, Karthus, Renekton, Swain]
+  7: [Bard, Galio, Swain, Alistar, Aurora, Locke, Mel]
+# Lên cấp (Levelling của MetaTFT): cấp 5 ở 2-6, cấp 6 ở 3-2, cấp 7 ở 3-6, cấp 8 ở 4-2, cấp 9 ở 6-1. Roll chính ở cấp 8 vòng 4-2 (trung bình 27.2 vàng).
+plan: {level_plan: {"2-1": 4, "2-6": 5, "3-2": 6, "3-6": 7, "4-2": 8, "6-1": 9}, roll_down: {"4-2": 20}, roll_force_after: 3, late_roll_level: 8}
+early: []   # không giữ tướng ngoài đội hình từng cấp: chỉ mua tướng sẽ lên bàn
+components: [tear, sparring_gloves, rod, bf_sword]
+augments: []

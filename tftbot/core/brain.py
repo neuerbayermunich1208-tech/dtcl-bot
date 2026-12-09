@@ -1553,12 +1553,29 @@ class InGameBrain:
         name = self.roster.bench[slot] if slot < len(self.roster.bench) else None
         return slot, self._target_hex(name, free)
 
+    def _pos(self, name: str | None) -> tuple[int, int] | None:
+        """Ô [hàng, cột] của tướng trong đội hình cuối, nếu lúc này nên đứng đúng ô đó.
+
+        Vị trí của trang meta là của đội hình cuối (cấp 8+). Đầu/giữa trận, tướng có ô cuối trái với vai thật của
+        nó (vd. Classical Thresh: Nasus đứng hàng 3 cạnh Vladimir khi đủ đội, nhưng ở cấp 4 Nasus là tướng đỡ đòn
+        chính) thì xếp theo vai; tướng có ô cuối hợp vai thì đứng luôn ô cuối để khỏi phải dời về sau."""
+        comp = self.comp
+        u = comp.units.get(name) if comp is not None and name else None
+        if u is None or u.pos is None:
+            return None
+        if self._max_level >= 8 or not self.traits or name == "?":
+            return u.pos
+        if (u.pos[0] >= 3) == (self.traits.line(name) == "back"):
+            return u.pos
+        return None
+
     def _line(self, name: str | None) -> str:
         """Hàng đứng của tướng: "front" (đỡ đòn), "melee" (cận chiến), "back" (đánh xa)."""
         comp = self.comp
         u = comp.units.get(name) if comp is not None and name else None
-        if u is not None and u.pos is not None:
-            return "back" if u.pos[0] >= 3 else "front"
+        pos = self._pos(name)
+        if pos is not None:
+            return "back" if pos[0] >= 3 else "front"
         if u is not None and u.role == "tank":
             return "front"
         if self.traits and name and name != "?":
@@ -1570,9 +1587,10 @@ class InGameBrain:
         cận chiến ở hàng đầu lệch cánh, đánh xa ở hàng cuối (hàng đầy thì lùi sang hàng kế)."""
         comp = self.comp
         u = comp.units.get(name) if comp is not None and name else None
-        if u is not None and u.pos is not None:
-            want = (u.pos[0] - 1, u.pos[1] - 1)
-            return want if want in free else self._near(u.pos, u.role, free)
+        pos = self._pos(name)
+        if u is not None and pos is not None:
+            want = (pos[0] - 1, pos[1] - 1)
+            return want if want in free else self._near(pos, u.role, free)
         r0, c0 = LINE_ANCHOR[self._line(name)]
         return min(free, key=lambda h: (abs(h[0] - r0) * 4 + abs(h[1] - c0), free.index(h)))
 
@@ -1587,13 +1605,14 @@ class InGameBrain:
             return self._fix_lines(st, executor)
         for hex_, name in list(self.board_names.items()):
             u = comp.units.get(name)
-            if u is None or u.pos is None or name in self._moved:
+            pos = self._pos(name)
+            if u is None or pos is None or name in self._moved:
                 continue
-            want = (u.pos[0] - 1, u.pos[1] - 1)
+            want = (pos[0] - 1, pos[1] - 1)
             if want == hex_:
                 continue
             other = self.board_names.get(want)
-            if other is not None and other in comp.units and comp.units[other].pos == (want[0] + 1, want[1] + 1):
+            if other is not None and self._pos(other) == (want[0] + 1, want[1] + 1):
                 continue  # ô đó đã có đúng tướng của nó
             hexes = self.layout.raw("board.hexes")
             src = self.layout.ratio_to_point(hexes[hex_[0]][hex_[1]])
@@ -1617,7 +1636,6 @@ class InGameBrain:
         về hàng cuối. Chỉ kéo sang ô trống, mỗi tướng tối đa một lần mỗi vòng."""
         if not self.traits:
             return None
-        comp = self.comp
         # Sổ bàn có thể thiếu một tướng chưa rõ tên: ô nào có thanh máu của quân mình thì cũng coi là có quân,
         # kẻo kéo vào đó thành đổi chỗ hai tướng mà sổ lại ghi là chuyển sang ô trống.
         seen = {self._bar_hex(b.center) for b in st.board_bars}
@@ -1626,7 +1644,7 @@ class InGameBrain:
         for hex_, name in list(self.board_names.items()):
             if name == "?" or name in self._moved:
                 continue
-            if comp is not None and name in comp.units and comp.units[name].pos is not None:
+            if self._pos(name) is not None:
                 continue
             line = self._line(name)
             if not ((line == "back" and hex_[0] <= 1) or (line != "back" and hex_[0] >= 2)):
